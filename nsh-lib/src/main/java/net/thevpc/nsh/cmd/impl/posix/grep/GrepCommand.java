@@ -83,7 +83,7 @@ public class GrepCommand extends NshBuiltinDefault {
         GrepOptions options = context.getOptions();
         NArg a;
         if (cmdLine.next("-").orNull() != null) {
-            options.files.add(null);
+            options.files.add(new FileInfo(null, null));
             return true;
         } else if ((a = cmdLine.next("-e", "--regexp").orNull()) != null) {
             //options.regexp = true;

@@ -50,7 +50,9 @@ public class DefaultNshContext extends AbstractNshContext {
                              String serviceName, String[] args
     ) {
         this(parentContext);
-        setSession(NSession.of());
+        if (parentContext == null) {
+            setSession(NSession.of());
+        }
         setServiceName(serviceName);
         setArgs(args);
         this.vars = new NshVariables(this);

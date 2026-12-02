@@ -28,11 +28,9 @@ package net.thevpc.nsh.cmd.impl.posix;
 import net.thevpc.nuts.cmdline.NArg;
 import net.thevpc.nuts.cmdline.NCmdLine;
 import net.thevpc.nuts.command.NExecutionException;
-import net.thevpc.nuts.core.NSession;
 import net.thevpc.nuts.io.NPath;
 import net.thevpc.nsh.cmd.NshBuiltinDefault;
 import net.thevpc.nsh.eval.NshExecutionContext;
-import net.thevpc.nsh.util.ShellHelper;
 import net.thevpc.nuts.text.NMsg;
 import net.thevpc.nuts.reflect.NScore;
 import net.thevpc.nuts.reflect.NScorable;
@@ -58,18 +56,22 @@ public class TailCommand extends NshBuiltinDefault {
     @Override
     protected boolean nextOption(NArg arg, NCmdLine cmdLine, NshExecutionContext context) {
         Options options = context.getOptions();
-        NSession session = context.getSession();
         NArg a = cmdLine.peek().get();
         if (a.isOption()) {
-            if (ShellHelper.isInt(a.asString()
-                    .get().substring(1))) {
-                options.max = Integer.parseInt(cmdLine.next()
-                        .get().asString()
-                        .get().substring(1));
+            String key = a.getKey().asString().orElse("");
+            if (key.equals("-n") || key.equals("--lines")) {
+                cmdLine.skip();
+                if (cmdLine.hasNext()) {
+                    options.max = Math.abs(cmdLine.next().get().asInt().orElse(10));
+                }
                 return true;
-            } else {
-                return false;
             }
+            if (a.getKey().asInt().isPresent()) {
+                options.max = Math.abs(a.getKey().asInt().get());
+                cmdLine.skip();
+                return true;
+            }
+            return false;
         } else {
             String path = a.asString().get();
             NPath file = NPath.of(path).toAbsolute(context.getDirectory());
@@ -81,22 +83,21 @@ public class TailCommand extends NshBuiltinDefault {
     @Override
     protected void main(NCmdLine cmdLine, NshExecutionContext context) {
         Options options = context.getOptions();
-        NSession session = context.getSession();
 
         if (options.files.isEmpty()) {
-            throw new NExecutionException(NMsg.ofP("not yet supported"), NExecutionException.ERROR_2);
+            tail(context.in(), options.max, context);
+            return;
         }
         for (NPath file : options.files) {
-            tail(file, options.max, context);
+            tail(file.inputStream(), options.max, context);
         }
     }
 
-    private void tail(NPath file, int max, NshExecutionContext context) {
+    private void tail(java.io.InputStream in, int max, NshExecutionContext context) {
         BufferedReader r = null;
-        NSession session = context.getSession();
         try {
             try {
-                r = new BufferedReader(new InputStreamReader(file.inputStream()));
+                r = new BufferedReader(new InputStreamReader(in));
                 String line = null;
                 int count = 0;
                 LinkedList<String> lines = new LinkedList<>();
@@ -121,7 +122,7 @@ public class TailCommand extends NshBuiltinDefault {
     }
 
     private static class Options {
-        int max = 0;
+        int max = 10;
         List<NPath> files = new ArrayList<>();
     }
     @Override

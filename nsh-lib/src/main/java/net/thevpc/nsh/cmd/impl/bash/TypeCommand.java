@@ -36,6 +36,7 @@ import net.thevpc.nsh.Nsh;
 import net.thevpc.nsh.cmd.NshBuiltin;
 import net.thevpc.nsh.cmd.resolver.NshCommandResolution;
 import net.thevpc.nsh.eval.NshExecutionContext;
+import net.thevpc.nsh.parser.nodes.NshFunction;
 import net.thevpc.nuts.reflect.NScore;
 import net.thevpc.nuts.reflect.NScorable;
 
@@ -72,7 +73,14 @@ public class TypeCommand extends NshBuiltinDefault {
         List<ResultItem> result = new ArrayList<>();
         for (String cmd : config.commands) {
             NshBuiltin ic = context.builtins().find(cmd);
-            if (ic != null && ic.isEnabled()) {
+            NshFunction fn = context.functions().findFunction(cmd);
+            if (fn != null && fn.isEnabled()) {
+                result.add(new ResultItem(
+                        cmd,
+                        "function",
+                        cmd + " is a function"
+                ));
+            } else if (ic != null && ic.isEnabled()) {
                 result.add(new ResultItem(
                         cmd,
                         "builtin",

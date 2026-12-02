@@ -31,15 +31,15 @@
 */
 package net.thevpc.nsh.parser.nodes;
 
-import net.thevpc.nsh.eval.NshExecutionContext;
+import net.thevpc.nsh.eval.NshContext;
 
 /**
  * @author thevpc (taha.bensalah@gmail.com)
  * %lastmodified 26 oct. 2004 Time: 23:06:32
  */
-public interface NshFunction<T extends NshExecutionContext> {
+public interface NshFunction {
 
-    int exec(String[] command, T context) throws Exception;
+    int exec(String[] command, NshContext context) throws Exception;
 
     String getName();
 

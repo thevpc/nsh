@@ -10,6 +10,7 @@ import java.util.*;
 public class NshVariables {
 
     private Map<String, NshVar> vars = new HashMap<>();
+    private Map<String, List<String>> arrays = new HashMap<>();
     private List<NshVarListener> listeners = new ArrayList<>();
     private NshContext shellContext;
 
@@ -62,7 +63,43 @@ public class NshVariables {
         if (v != null) {
             return v.getValue();
         }
+        List<String> a = arrays.get(name);
+        if (a != null) {
+            return a.isEmpty() ? "" : a.get(0);
+        }
         return defaultValue;
+    }
+
+    public boolean isArray(String name) {
+        return arrays.containsKey(name);
+    }
+
+    public List<String> getArray(String name) {
+        List<String> a = arrays.get(name);
+        return a == null ? null : new ArrayList<>(a);
+    }
+
+    public void setArray(String name, List<String> values) {
+        arrays.put(name, new ArrayList<>(values == null ? Collections.emptyList() : values));
+        vars.remove(name);
+    }
+
+    public void setArrayElement(String name, int index, String value) {
+        List<String> a = arrays.get(name);
+        if (a == null) {
+            a = new ArrayList<>();
+            arrays.put(name, a);
+        }
+        while (a.size() <= index) {
+            a.add("");
+        }
+        a.set(index, value == null ? "" : value);
+        vars.remove(name);
+    }
+
+    public int getArraySize(String name) {
+        List<String> a = arrays.get(name);
+        return a == null ? 0 : a.size();
     }
 
     public Properties getExported() {
@@ -111,6 +148,7 @@ public class NshVariables {
     }
 
     public void set(String var, String value, boolean defaultExport) {
+        arrays.remove(var);
         NshVar b = findVar(var);
         if (b == null && value == null) {
             return;
@@ -184,6 +222,9 @@ public class NshVariables {
             if (other.isExported(key)) {
                 export(key);
             }
+        }
+        for (Map.Entry<String, List<String>> entry : other.arrays.entrySet()) {
+            setArray(entry.getKey(), entry.getValue());
         }
     }
 

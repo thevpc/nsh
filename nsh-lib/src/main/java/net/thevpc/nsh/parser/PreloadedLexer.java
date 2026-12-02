@@ -17,6 +17,13 @@ public class PreloadedLexer extends AbstractLexer {
 
     @Override
     public Token nextToken() {
-        return tokens.removeFirst();
+        return tokens.pollFirst();
+    }
+
+    @Override
+    public void pushBackToken(Token token) {
+        if (token != null) {
+            tokens.addFirst(token);
+        }
     }
 }

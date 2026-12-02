@@ -27,6 +27,8 @@ public class NshOptions implements Cloneable {
     public boolean verbose = false;
     public boolean xtrace = false;
     public boolean errExit = false;
+    public boolean pipefail = false;
+    public boolean nounset = false;
     public boolean restricted = false;
     public boolean interactive = false;
     public boolean effectiveInteractive = false;
@@ -321,6 +323,24 @@ public class NshOptions implements Cloneable {
 
     public NshOptions setErrExit(boolean errExit) {
         this.errExit = errExit;
+        return this;
+    }
+
+    public boolean isPipefail() {
+        return pipefail;
+    }
+
+    public NshOptions setPipefail(boolean pipefail) {
+        this.pipefail = pipefail;
+        return this;
+    }
+
+    public boolean isNounset() {
+        return nounset;
+    }
+
+    public NshOptions setNounset(boolean nounset) {
+        this.nounset = nounset;
         return this;
     }
     public boolean isNsh() {

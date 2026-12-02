@@ -27,6 +27,8 @@ public interface NshEvaluator {
 
     int evalBinarySuiteOperation(NshCommandNode left, NshCommandNode right, NshContext context);
 
+    int evalFdRedirectOperation(String opString, NshCommandNode node, NshContext context);
+
     String evalCommandAndReturnString(NshCommandNode left, NshContext context);
 
 

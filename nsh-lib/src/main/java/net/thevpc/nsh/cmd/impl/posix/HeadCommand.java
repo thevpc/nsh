@@ -28,7 +28,6 @@ package net.thevpc.nsh.cmd.impl.posix;
 import net.thevpc.nuts.cmdline.NArg;
 import net.thevpc.nuts.cmdline.NCmdLine;
 import net.thevpc.nuts.command.NExecutionException;
-import net.thevpc.nuts.io.NOut;
 import net.thevpc.nuts.io.NPath;
 import net.thevpc.nuts.spi.NComponentScope;
 import net.thevpc.nuts.spi.NScopeType;
@@ -59,14 +58,23 @@ public class HeadCommand extends NshBuiltinDefault {
     protected boolean nextOption(NArg arg, NCmdLine cmdLine, NshExecutionContext context) {
         Options options = context.getOptions();
         NArg a = cmdLine.peek().get();
-        if (a.isOption() && a.getKey().asInt().isPresent()) {
-            options.max = a.getKey().asInt().get();
-            cmdLine.skip();
-            return true;
-        } else if (!a.isOption()) {
+        if (!a.isOption()) {
             String path = cmdLine.next().get().image();
             String file = NPath.of(path).toAbsolute(context.getDirectory()).toString();
             options.files.add(file);
+            return true;
+        }
+        String key = a.getKey().asString().orElse("");
+        if ((key.equals("-n") || key.equals("--lines"))) {
+            cmdLine.skip();
+            if (cmdLine.hasNext()) {
+                options.max = Math.abs(cmdLine.next().get().asInt().orElse(10));
+            }
+            return true;
+        }
+        if (a.getKey().asInt().isPresent()) {
+            options.max = Math.abs(a.getKey().asInt().get());
+            cmdLine.skip();
             return true;
         }
         return false;
@@ -76,28 +84,22 @@ public class HeadCommand extends NshBuiltinDefault {
     protected void main(NCmdLine cmdLine, NshExecutionContext context) {
         Options options = context.getOptions();
         if (options.files.isEmpty()) {
-            cmdLine.throwMissingArgument();
+            head(context.in(), options.max, context);
+            return;
         }
         for (String file : options.files) {
-            head(file, options.max, context);
+            head(NPath.of(file).inputStream(), options.max, context);
         }
     }
 
-    private void head(String file, int max, NshExecutionContext context) {
-        BufferedReader r = null;
+    private void head(java.io.InputStream in, int max, NshExecutionContext context) {
         try {
-            try {
-                r = new BufferedReader(new InputStreamReader(NPath.of(file)
-                        .inputStream()));
-                String line = null;
+            try (BufferedReader r = new BufferedReader(new InputStreamReader(in))) {
+                String line;
                 int count = 0;
                 while (count < max && (line = r.readLine()) != null) {
-                    NOut.println(line);
+                    context.out().println(line);
                     count++;
-                }
-            } finally {
-                if (r != null) {
-                    r.close();
                 }
             }
         } catch (IOException ex) {
@@ -107,7 +109,7 @@ public class HeadCommand extends NshBuiltinDefault {
 
     private static class Options {
 
-        int max = 0;
+        int max = 10;
         List<String> files = new ArrayList<>();
     }
     @Override

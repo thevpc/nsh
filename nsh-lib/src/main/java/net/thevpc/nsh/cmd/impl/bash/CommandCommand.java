@@ -36,6 +36,7 @@ import net.thevpc.nsh.eval.NshExecutionContext;
 import net.thevpc.nuts.reflect.NScore;
 import net.thevpc.nuts.reflect.NScorable;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
@@ -65,6 +66,7 @@ public class CommandCommand extends NshBuiltinDefault {
             if (options.commandName == null) {
                 options.commandName = cmdLine.next().get().image();
             }
+            options.args.add(options.commandName);
             options.args.addAll(Arrays.asList(cmdLine.toStringArray()));
             cmdLine.skipAll();
             return true;
@@ -76,7 +78,8 @@ public class CommandCommand extends NshBuiltinDefault {
     protected void main(NCmdLine cmdLine, NshExecutionContext context) {
         Options options = context.getOptions();
         if (options.commandName != null) {
-            context.getShell().executePreparedCommand(options.args.toArray(new String[0]), false, true, true, context.getShellContext());
+            context.getShell().executePreparedCommand(options.args.toArray(new String[0]),
+                    false, false, true, true, context.getShellContext());
         }
     }
 
@@ -84,7 +87,7 @@ public class CommandCommand extends NshBuiltinDefault {
 
         boolean p;
         String commandName;
-        List<String> args;
+        List<String> args = new ArrayList<>();
     }
 
     @Override

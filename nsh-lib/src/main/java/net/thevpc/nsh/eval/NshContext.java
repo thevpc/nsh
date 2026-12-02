@@ -42,6 +42,8 @@ public interface NshContext {
 
     NPrintStream err();
 
+    NshFdTable fds();
+
     NshVariables vars();
 
     Watcher bindStreams(InputStream out, InputStream err, OutputStream in);

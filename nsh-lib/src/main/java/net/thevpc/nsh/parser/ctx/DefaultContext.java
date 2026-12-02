@@ -11,9 +11,84 @@ public class DefaultContext extends AbstractContext {
         super(jshp);
     }
 
-    public Token nextToken() {
+    private Token tryReadFdRedirect() {
         StrReader reader = this.reader.strReader();
-        int r = reader.peekChar();
+        int p = 0;
+        while (isDigit(reader.getChar(p))) {
+            p++;
+        }
+        if (p == 0) {
+            return null;
+        }
+        int c = reader.getChar(p);
+        if (c != '>' && c != '<') {
+            return null;
+        }
+        int q = p + 1;
+        if (reader.getChar(q) == '&') {
+            q++;
+            if (reader.getChar(q) == '-') {
+                q++;
+            } else {
+                while (isDigit(reader.getChar(q))) {
+                    q++;
+                }
+            }
+        } else if (c == '>') {
+            if (reader.getChar(q) == '>') {
+                q++;
+            }
+        } else if (c == '<') {
+            if (reader.getChar(q) == '<') {
+                q++;
+                if (reader.getChar(q) == '-') {
+                    q++;
+                }
+            }
+        }
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < q; i++) {
+            int r = reader.read();
+            if (r < 0) {
+                break;
+            }
+            sb.append((char) r);
+        }
+        return new Token(sb.toString(), sb.toString(), sb.toString());
+    }
+
+    private static boolean isDigit(int c) {
+        return c >= '0' && c <= '9';
+    }
+
+    private Token tryReadFdDupWithoutPrefix() {
+        StrReader reader = this.reader.strReader();
+        int c = reader.peekChar();
+        if (c != '>' && c != '<') {
+            return null;
+        }
+        if (reader.getChar(1) != '&') {
+            return null;
+        }
+        int t = reader.getChar(2);
+        if (t != '-' && !isDigit(t)) {
+            return null;
+        }
+        StringBuilder sb = new StringBuilder();
+        sb.append((char) reader.read());
+        sb.append((char) reader.read());
+        if (t == '-') {
+            sb.append((char) reader.read());
+        } else {
+            while (isDigit(reader.peekChar())) {
+                sb.append((char) reader.read());
+            }
+        }
+        return new Token(sb.toString(), sb.toString(), sb.toString());
+    }
+
+    public Token nextToken() {
+        StrReader reader = this.reader.strReader();        int r = reader.peekChar();
         if (r < 0) {
             return null;
         }
@@ -39,6 +114,14 @@ public class DefaultContext extends AbstractContext {
         if (rc == '$') {
             return this.reader.lexer().continueReadDollarWord();
         }
+        Token fdRedirect = tryReadFdRedirect();
+        if (fdRedirect != null) {
+            return fdRedirect;
+        }
+        Token fdDup = tryReadFdDupWithoutPrefix();
+        if (fdDup != null) {
+            return fdDup;
+        }
         for (String s : new String[]{
                 "&>>",
                 "&>>",
@@ -46,8 +129,21 @@ public class DefaultContext extends AbstractContext {
                 "&2>>",
                 "&1>",
                 "&2>",
+                "2>&1",
+                "1>&2",
+                "2>&-",
+                "1>&-",
+                ">&2",
+                ">&1",
+                "<&0",
+                "&>",
                 "&<",
+                "1>>",
+                "2>>",
+                "1>",
+                "2>",
                 "<<<",
+                "<<-",
                 "<<",
                 ">>>",
                 ">>",
@@ -55,6 +151,7 @@ public class DefaultContext extends AbstractContext {
                 "<=",
                 "==>",
                 "==",
+                "=~",
                 "=",
                 "||",
                 "|&",
@@ -62,23 +159,29 @@ public class DefaultContext extends AbstractContext {
                 "@",
                 "&&",
                 "&",
+                ";;&",
+                ";;",
+                ";&",
                 ";",
                 ",",
                 ":",
                 "))",
+                "[[",
+                "]]",
                 ")",
                 "{",
                 "}",
-                "if",
-                "else",
-                "while",
-                "break",
-                "goto",
-                "label",
         }) {
             if (reader.readString(s)) {
                 return new Token(s, s,s);
             }
+        }
+        if (reader.readString("!=")) {
+            return new Token("!=", "!=", "!=");
+        }
+        if (rc == '!') {
+            reader.read();
+            return new Token("!", "!", "!");
         }
         if (reader.isWordChar(rc)) {
             return this.reader.lexer().continueReadWord();

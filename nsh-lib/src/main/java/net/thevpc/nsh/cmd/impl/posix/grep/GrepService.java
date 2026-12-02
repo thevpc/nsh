@@ -28,7 +28,7 @@ public class GrepService {
     public void run(GrepOptions options, NSession session){
         NPrintStream out = session.out();
         if (options.files.isEmpty()) {
-            options.files.add(null);
+            options.files.add(new FileInfo(null, null));
         }
         GrepFilter p = new MultiGrepFilter(options.expressions, options.lineRegexp);
 
@@ -69,8 +69,8 @@ public class GrepService {
             }
         };
         for (FileInfo f : options.files) {
-            if (f.getPath() == null) {
-                grepFile(f, p, options, session, prefixFileName, grepResultCollectorImpl);
+            if (f == null || f.getPath() == null) {
+                grepFile(null, p, options, session, prefixFileName, grepResultCollectorImpl);
             } else if (f.getPath().isRegularFile()) {
                 grepFile(f, p, options, session, prefixFileName, grepResultCollectorImpl);
             } else if (f.getPath().isDirectory()) {
@@ -177,15 +177,20 @@ public class GrepService {
             //long nn, String line
             NTextBuilder coloredLine0 = coloredLine;
             if (coloredLine0 == null) {
-                coloredLine0 = NText.ofCode(f.getHighlighter(), line.getObject()).highlight().builder();
+                String highlighter = f == null ? null : f.getHighlighter();
+                if (highlighter == null) {
+                    coloredLine0 = NText.ofPlain(line.getObject()).builder();
+                } else {
+                    coloredLine0 = NText.ofCode(highlighter, line.getObject()).highlight().builder();
+                }
             }
             results.acceptLine(line);
             if (i == wline.getPivotIndex()) {
                 if (filter.processPivot(line.getObject(), coloredLine0, selectionStyle(options), session)) {
-                    result.add(new GrepResultItem(f.getPath(), line.getNumber(), coloredLine0.build(), true));
+                    result.add(new GrepResultItem(f == null ? null : f.getPath(), line.getNumber(), coloredLine0.build(), true));
                 }
             } else {
-                result.add(new GrepResultItem(f.getPath(), line.getNumber(), coloredLine0.build(), false));
+                result.add(new GrepResultItem(f == null ? null : f.getPath(), line.getNumber(), coloredLine0.build(), false));
             }
         }
         return result;

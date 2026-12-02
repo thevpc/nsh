@@ -64,6 +64,7 @@ public class UnsetCommand extends NshBuiltinDefault {
         } else {
             options.list.addAll(Arrays.asList(cmdLine.toStringArray()));
             cmdLine.skipAll();
+            return true;
         }
         return false;
     }
@@ -77,7 +78,12 @@ public class UnsetCommand extends NshBuiltinDefault {
             }
         } else {
             for (String k : options.list) {
-                context.aliases().set(k, null);
+                if (context.vars().findVar(k) != null) {
+                    context.vars().set(k, null);
+                } else {
+                    // Bash falls back to functions when no variable matches
+                    context.functions().unset(k);
+                }
             }
         }
     }

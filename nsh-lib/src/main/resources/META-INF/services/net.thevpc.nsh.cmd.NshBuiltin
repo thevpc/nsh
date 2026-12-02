@@ -57,3 +57,18 @@ net.thevpc.nsh.cmd.impl.bash.ClearCommand
 
 net.thevpc.nsh.cmd.impl.posix.JpsCommand
 
+net.thevpc.nsh.cmd.impl.bash.ReturnCommand
+net.thevpc.nsh.cmd.impl.bash.LocalCommand
+net.thevpc.nsh.cmd.impl.bash.BreakCommand
+net.thevpc.nsh.cmd.impl.bash.ContinueCommand
+net.thevpc.nsh.cmd.impl.bash.JobsCommand
+net.thevpc.nsh.cmd.impl.bash.WaitCommand
+net.thevpc.nsh.cmd.impl.bash.FgCommand
+net.thevpc.nsh.cmd.impl.bash.BgCommand
+net.thevpc.nsh.cmd.impl.bash.DisownCommand
+net.thevpc.nsh.cmd.impl.bash.ReadCommand
+net.thevpc.nsh.cmd.impl.bash.ShiftCommand
+net.thevpc.nsh.cmd.impl.bash.EvalCommand
+net.thevpc.nsh.cmd.impl.bash.ExecCommand
+net.thevpc.nsh.cmd.impl.bash.GetoptsCommand
+net.thevpc.nsh.cmd.impl.bash.TrapCommand

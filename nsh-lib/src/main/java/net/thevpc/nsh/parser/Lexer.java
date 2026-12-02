@@ -6,4 +6,6 @@ public interface Lexer {
     Token peekToken();
 
     Token nextToken();
+
+    void pushBackToken(Token token);
 }

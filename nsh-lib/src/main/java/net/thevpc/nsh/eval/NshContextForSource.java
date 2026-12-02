@@ -15,9 +15,19 @@ import java.util.Map;
 
 public class NshContextForSource extends AbstractNshContext {
     private NshContext other;
+    private NshFdTable fds;
 
     public NshContextForSource(NshContext other) {
         this.other = other;
+    }
+
+    @Override
+    public NshFdTable fds() {
+        return fds == null ? other.fds() : fds;
+    }
+
+    public void setFds(NshFdTable fds) {
+        this.fds = fds;
     }
 
     @Override

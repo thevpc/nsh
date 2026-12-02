@@ -32,6 +32,8 @@ package net.thevpc.nsh;
 import net.thevpc.nsh.err.*;
 import net.thevpc.nsh.eval.*;
 import net.thevpc.nsh.history.NoHistory;
+import net.thevpc.nsh.jobs.DefaultNshJobManager;
+import net.thevpc.nsh.jobs.NshJobManager;
 import net.thevpc.nsh.options.NshOptions;
 import net.thevpc.nsh.parser.nodes.*;
 import net.thevpc.nuts.app.NApplication;
@@ -102,6 +104,8 @@ public class Nsh {
     private static final Logger LOG = Logger.getLogger(Nsh.class.getName());
     private final NshOptions options;
     private final NshHistory history;
+    private final NshJobManager jobManager = new DefaultNshJobManager();
+    private final Map<String, String> traps = new LinkedHashMap<>();
     private final List<NshVarListener> listeners = new ArrayList<>();
     protected NshContext rootContext;
     private NClock bootStartMillis;
@@ -343,6 +347,26 @@ public class Nsh {
         return externalExecutor;
     }
 
+    public NshJobManager getJobManager() {
+        return jobManager;
+    }
+
+    public Map<String, String> getTraps() {
+        return traps;
+    }
+
+    public void runExitTraps(NshContext context) {
+        String command = traps.get("EXIT");
+        if (command != null && !command.isEmpty()) {
+            traps.remove("EXIT");
+            try {
+                executeScript(command, context);
+            } catch (Throwable ex) {
+                // an EXIT trap must not hide the shell's own exit
+            }
+        }
+    }
+
     public void setExternalExecutor(NshExternalExecutor externalExecutor) {
         this.externalExecutor = externalExecutor;
     }
@@ -389,6 +413,24 @@ public class Nsh {
         NshContextForSource c = new NshContextForSource(ctx);
         c.setServiceName(serviceName);
         c.setArgs(args);
+        return c;
+    }
+
+    /**
+     * Creates a context for a redirection. Unlike a pipeline stage or a
+     * background job, a redirected command is not a subshell: it must share
+     * variables/functions with its parent, but it needs its own copied session
+     * so that only its streams are replaced.
+     */
+    public NshContext createRedirectContext(NshContext ctx) {
+        if (ctx == null) {
+            ctx = getRootContext();
+        }
+        NshContextForSource c = new NshContextForSource(ctx);
+        c.setServiceName(ctx.getServiceName());
+        c.setArgs(ctx.getArgsArray());
+        c.setSession(ctx.getSession().copy());
+        c.setFds(ctx.fds().copy());
         return c;
     }
 
@@ -462,6 +504,12 @@ public class Nsh {
             throw new NshQuitException(th, 100);
         }
 
+        if (th instanceof NshStatusException) {
+            int errorCode = ((NshStatusException) th).exitCode();
+            context.setLastResult(new NshResult(errorCode, null, null));
+            return errorCode;
+        }
+
         if (th instanceof NshException) {
             NshException je = (NshException) th;
             int errorCode = je.exitCode();
@@ -524,12 +572,21 @@ public class Nsh {
                                       boolean considerAliases, boolean considerBuiltins, boolean considerExternal,
                                       NshContext context
     ) {
+        return executePreparedCommand(command, considerAliases, true, considerBuiltins, considerExternal, context);
+    }
+
+    public int executePreparedCommand(String[] command,
+                                      boolean considerAliases, boolean considerFunctions,
+                                      boolean considerBuiltins, boolean considerExternal,
+                                      NshContext context
+    ) {
         context.nsh().traceExecution(() -> String.join(" ", command), context);
         String cmdToken = command[0];
         NPath cmdPath = NPath.of(cmdToken);
         if (!cmdPath.isName()) {
             if (isScriptFile(cmdPath)) {
-                return executeServiceFile(createNewContext(context, cmdPath.toString(), command), false);
+                return executeServiceFile(createNewContext(context, cmdPath.toString(),
+                        Arrays.copyOfRange(command, 1, command.length)), false);
             } else {
                 final NshExternalExecutor externalExec = getExternalExecutor();
                 if (externalExec == null) {
@@ -568,24 +625,38 @@ public class Nsh {
             } else {
                 a = cmdToken;
             }
+            if (!cmds.isEmpty()) {
+                // alias expansion may have changed the command name
+                a = cmds.get(0);
+            }
+            NshFunction nshFunction = considerFunctions ? context.functions().findFunction(a) : null;
+            if (nshFunction != null && nshFunction.isEnabled()) {
+                try {
+                    return nshFunction.exec(cmds.toArray(new String[0]), context);
+                } catch (NshException ex) {
+                    throw ex;
+                } catch (Exception ex) {
+                    throw new NshException(NMsg.ofC("%s", ex), ex, 1);
+                }
+            }
             NshBuiltin nshCommand = considerBuiltins ? context.builtins().find(a) : null;
             if (nshCommand != null && nshCommand.isEnabled()) {
                 ArrayList<String> arg2 = new ArrayList<String>(cmds);
                 arg2.remove(0);
                 nshCommand.exec(arg2.toArray(new String[0]), context.createCommandContext(nshCommand));
+                return 0;
             } else {
                 if (considerExternal) {
                     final NshExternalExecutor externalExec = getExternalExecutor();
                     if (externalExec == null) {
                         throw new NshException(NMsg.ofC("not found %s", cmdToken), 101);
                     }
-                    externalExec.execExternalCommand(cmds.toArray(new String[0]), context);
+                    return externalExec.execExternalCommand(cmds.toArray(new String[0]), context);
                 } else {
                     throw new NshException(NMsg.ofC("not found %s", cmdToken), 101);
                 }
             }
         }
-        return 0;
     }
 
     private boolean isScriptFile(NPath cmdPath) {
@@ -596,17 +667,21 @@ public class Nsh {
             return true;
         }
         if (cmdPath.exists()) {
-            String firstLine = cmdPath.lines().findFirst().orElse(null);
-            if (firstLine != null) {
-                if (firstLine.startsWith("#!/bin/sh")) {
-                    return true;
+            try {
+                String firstLine = cmdPath.lines().findFirst().orElse(null);
+                if (firstLine != null) {
+                    if (firstLine.startsWith("#!/bin/sh")) {
+                        return true;
+                    }
+                    if (firstLine.startsWith("#!/bin/bash")) {
+                        return true;
+                    }
+                    if (firstLine.startsWith("#!/bin/nsh")) {
+                        return true;
+                    }
                 }
-                if (firstLine.startsWith("#!/bin/bash")) {
-                    return true;
-                }
-                if (firstLine.startsWith("#!/bin/nsh")) {
-                    return true;
-                }
+            } catch (Exception ex) {
+                // binary files are not scripts; decoding their first line may fail
             }
         }
         return false;
@@ -699,6 +774,8 @@ public class Nsh {
             throw ex;
         } catch (Exception ex) {
             throw new NExecutionException(NMsg.ofC("%s", ex), ex, NExecutionException.ERROR_1);
+        } finally {
+            runExitTraps(getRootContext());
         }
     }
 
@@ -936,6 +1013,15 @@ public class Nsh {
             }
         } catch (NshQuitException th) {
             throw th;
+        } catch (NshReturnException th) {
+            throw th;
+        } catch (NshBreakException th) {
+            throw th;
+        } catch (NshContinueException th) {
+            throw th;
+        } catch (NshStatusException th) {
+            onResult(th, context);
+            return th.exitCode();
         } catch (Exception th) {
             if (getErrorHandler().isQuitException(th)) {
                 onResult(null, context);

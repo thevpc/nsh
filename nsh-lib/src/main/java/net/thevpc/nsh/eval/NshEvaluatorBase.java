@@ -7,14 +7,20 @@ package net.thevpc.nsh.eval;
 
 import net.thevpc.nuts.log.NLog;
 import net.thevpc.nuts.text.NMsg;
+import net.thevpc.nuts.io.NPath;
+import net.thevpc.nuts.io.NPathOption;
 import net.thevpc.nsh.err.NshException;
+import net.thevpc.nsh.err.NshQuitException;
 import net.thevpc.nsh.err.NshUniformException;
+import net.thevpc.nsh.parser.nodes.NshArgumentNode;
+import net.thevpc.nsh.parser.nodes.NshCmdLineNode;
 import net.thevpc.nsh.parser.nodes.NshCommandNode;
-import net.thevpc.nsh.util.NshNonBlockingInputStream;
-import net.thevpc.nsh.util.NshNonBlockingInputStreamAdapter;
+import net.thevpc.nsh.util.NshPipe;
 import net.thevpc.nsh.util.ShellUtils;
 
 import java.io.*;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.StringTokenizer;
 
 /**
@@ -89,7 +95,23 @@ public class NshEvaluatorBase implements NshEvaluator {
 
     @Override
     public int evalSuffixAndOperation(NshCommandNode node, NshContext context) {
-        return context.nsh().evalNode(node, context);
+        return evalInBackground(node, context);
+    }
+
+    private int evalInBackground(final NshCommandNode node, NshContext context) {
+        final NshContext bgContext = context.nsh().createNewContext(context);
+        // an asynchronous command must not consume the interactive terminal
+        bgContext.setIn(new ByteArrayInputStream(new byte[0]));
+        context.nsh().getJobManager().start(node.toString(), context, new Runnable() {
+            @Override
+            public void run() {
+                int code = context.nsh().evalNode(node, bgContext);
+                if (code != 0) {
+                    throw new NshQuitException(code);
+                }
+            }
+        });
+        return 0;
     }
 
     @Override
@@ -116,8 +138,24 @@ public class NshEvaluatorBase implements NshEvaluator {
             return evalBinaryOrOperation(left, right, context);
         } else if ("|".equals(opString)) {
             return evalBinaryPipeOperation(left, right, context);
+        } else if ("|&".equals(opString)) {
+            return evalBinaryPipeOperation(left, right, context, true);
+        } else if ("&".equals(opString)) {
+            evalInBackground(left, context);
+            return context.nsh().evalNode(right, context);
+        } else if (">".equals(opString) || ">>".equals(opString)
+                || "&>".equals(opString) || "&>>".equals(opString)
+                || "&1>".equals(opString) || "&1>>".equals(opString)
+                || "&2>".equals(opString) || "&2>>".equals(opString)
+                || "1>".equals(opString) || "1>>".equals(opString)
+                || "2>".equals(opString) || "2>>".equals(opString)
+                || "<".equals(opString) || "&<".equals(opString)
+                || opString.matches("\\d+(>>|>|<<-?|<)")) {
+            return evalBinaryRedirectOperation(opString, left, right, context);
+        } else if ("<<".equals(opString) || "&<<".equals(opString) || "<<-".equals(opString)) {
+            return evalBinaryHereDocOperation(left, right, context);
         } else {
-            throw new NshException(NMsg.ofC("unsupported operator %s", opString),1);
+            throw new NshException(NMsg.ofC("unsupported operator %s", opString), 1);
         }
     }
 
@@ -138,57 +176,293 @@ public class NshEvaluatorBase implements NshEvaluator {
 
     @Override
     public int evalBinaryPipeOperation(final NshCommandNode left, NshCommandNode right, final NshContext context) {
-        final PipedOutputStream out;
-        final PipedInputStream in;
-        final NshNonBlockingInputStream in2;
-        try {
-            out = new PipedOutputStream();
-            in = new PipedInputStream(out, 1024);
-            in2 = (in instanceof NshNonBlockingInputStream) ? (NshNonBlockingInputStream) in : new NshNonBlockingInputStreamAdapter("jpipe-" + right.toString(), in);
-        } catch (IOException ex) {
-//            Logger.getLogger(BinoOp.class.getName()).log(Level.SEVERE, null, ex);
-            throw new NshException(ex, 1);
+        return evalBinaryPipeOperation(left, right, context, false);
+    }
+
+    protected int evalBinaryPipeOperation(final NshCommandNode left, NshCommandNode right,
+                                          final NshContext context, final boolean mergeErr) {
+        final NshPipe pipe = NshPipe.of(64 * 1024);
+        final OutputStream out = pipe.outputStream();
+        final InputStream in = pipe.inputStream();
+        final PrintStream leftOut = new PrintStream(out, true);
+        final NshContext leftContext = context.nsh().createNewContext(context).setOut(leftOut);
+        if (mergeErr) {
+            leftContext.setErr(leftOut);
         }
-        final NshUniformException[] a = new NshUniformException[2];
-        final PrintStream out1 = new PrintStream(out);
-        final NshContext leftContext = context.nsh().createNewContext(context).setOut(out1);
-        Thread j1 = new Thread() {
+        final int[] leftCode = new int[]{0};
+        final Throwable[] leftError = new Throwable[]{null};
+        Thread leftThread = new Thread(new Runnable() {
             @Override
             public void run() {
                 try {
-                    context.nsh().evalNode(left, leftContext);
-                } catch (NshUniformException e) {
-                    if (e.isQuit()) {
-                        e.throwQuit();
-                        return;
+                    leftCode[0] = context.nsh().evalNode(left, leftContext);
+                } catch (NshQuitException e) {
+                    leftCode[0] = e.exitCode();
+                } catch (Throwable e) {
+                    leftError[0] = e;
+                    leftCode[0] = context.nsh().getErrorHandler().errorToCode(e);
+                } finally {
+                    // signal EOF to the right hand side only after all bytes are written
+                    try {
+                        leftOut.flush();
+                    } catch (Throwable e) {
+                        // ignore
                     }
-                    a[0] = e;
+                    try {
+                        leftOut.close();
+                    } catch (Throwable e) {
+                        // ignore
+                    }
                 }
-                in2.noMoreBytes();
             }
+        }, "nsh-pipe-left");
+        leftThread.setDaemon(true);
+        leftThread.start();
 
-        };
-        j1.start();
-        NshContext rightContext = context.nsh().createNewContext(context).setIn((InputStream) in2);
+        final NshContext rightContext = context.nsh().createNewContext(context).setIn(in);
+        int rightCode = 0;
         try {
-            context.nsh().evalNode(right, rightContext);
-        } catch (NshUniformException e) {
-            if (e.isQuit()) {
-                e.throwQuit();
-                return 0;
+            rightCode = context.nsh().evalNode(right, rightContext);
+        } finally {
+            // the right hand side may stop reading before the producer is done;
+            // closing the read end unblocks (and fails) the producer instead of hanging
+            try {
+                in.close();
+            } catch (Throwable e) {
+                // ignore
             }
-            a[1] = e;
+            try {
+                leftThread.join();
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+            }
         }
-        out1.flush();
+        if (leftError[0] != null) {
+            NLog.of(NshEvaluatorBase.class).log(NMsg.ofC("pipeline stage failed : %s", leftError[0]).asFinestFail(leftError[0]));
+        }
+        // the exit status of a pipeline is the exit status of its last command,
+        // unless pipefail is enabled, in which case the right-most failure wins
+        if (context.nsh().getOptions().isPipefail() && rightCode == 0 && leftCode[0] != 0) {
+            return leftCode[0];
+        }
+        return rightCode;
+    }
+
+    /**
+     * Evaluates a redirection such as {@code cmd > file}, {@code cmd >> file},
+     * {@code cmd < file} or {@code cmd &> file}.
+     */
+    protected int evalBinaryRedirectOperation(String opString, NshCommandNode left,
+                                              NshCommandNode right, NshContext context) {
+        String target = evalRedirectTarget(right, context);
+        boolean append = opString.endsWith(">>");
+        boolean mergeErr = opString.startsWith("&>") || opString.startsWith("&>>");
+        boolean stderrOnly = opString.startsWith("&2") || opString.startsWith("2");
+        boolean input = opString.contains("<");
+        int fd = parseRedirectFd(opString, input ? 0 : 1);
+        if (stderrOnly) {
+            fd = 2;
+        }
+        boolean execOnly = isExecOnly(left);
+        NshContext leftContext = execOnly ? context : context.nsh().createRedirectContext(context);
+        if (input) {
+            InputStream in = NPath.of(context.getAbsolutePath(target)).inputStream();
+            setFd(leftContext, fd, in);
+            try {
+                return context.nsh().evalNode(left, leftContext);
+            } finally {
+                if (!execOnly) {
+                    try {
+                        in.close();
+                    } catch (IOException e) {
+                        // ignore
+                    }
+                }
+            }
+        }
+        NPath path = NPath.of(context.getAbsolutePath(target));
+        OutputStream os = path.getOutputStream(append ? new NPathOption[]{NPathOption.APPEND} : new NPathOption[0]);
+        PrintStream ps = new PrintStream(os);
+        setFd(leftContext, fd, ps);
+        if (mergeErr) {
+            setFd(leftContext, 2, ps);
+        }
         try {
-            j1.join();
-        } catch (Exception ex) {
-            NLog.of(NshEvaluatorBase.class).log(NMsg.ofC("failed : %s", ex).asFinestFail(ex));
+            return context.nsh().evalNode(left, leftContext);
+        } finally {
+            ps.flush();
+            if (!execOnly) {
+                ps.close();
+            }
         }
-        if (a[1] != null) {
-            a[1].throwAny();
+    }
+
+    private static int parseRedirectFd(String op, int defaultFd) {
+        int i = 0;
+        while (i < op.length() && Character.isDigit(op.charAt(i))) {
+            i++;
         }
-        return 0;
+        if (i > 0) {
+            try {
+                return Integer.parseInt(op.substring(0, i));
+            } catch (NumberFormatException ex) {
+                return defaultFd;
+            }
+        }
+        return defaultFd;
+    }
+
+    private static boolean isExecOnly(NshCommandNode node) {
+        if (node instanceof NshCmdLineNode) {
+            List<String> args = new ArrayList<>();
+            for (NshArgumentNode arg : (NshCmdLineNode) node) {
+                args.add(String.valueOf(arg).trim());
+            }
+            return args.size() == 1 && "exec".equals(args.get(0));
+        }
+        return false;
+    }
+
+    private Object getFd(NshContext context, int fd) {
+        if (context.fds().contains(fd)) {
+            return context.fds().get(fd);
+        }
+        switch (fd) {
+            case 0:
+                return context.in();
+            case 1:
+                return context.out();
+            case 2:
+                return context.err();
+            default:
+                return null;
+        }
+    }
+
+    private void setFd(NshContext context, int fd, Object value) {
+        context.fds().set(fd, value);
+        if (fd == 0) {
+            context.setIn(value == CLOSED_FD || !(value instanceof InputStream) ? null : (InputStream) value);
+        } else if (fd == 1) {
+            context.setOut(asPrintStream(value));
+        } else if (fd == 2) {
+            context.setErr(asPrintStream(value));
+        }
+    }
+
+    private PrintStream asPrintStream(Object value) {
+        if (value == CLOSED_FD || value == null) {
+            return new PrintStream(NULL_OUTPUT_STREAM);
+        }
+        if (value instanceof PrintStream) {
+            return (PrintStream) value;
+        }
+        if (value instanceof net.thevpc.nuts.io.NPrintStream) {
+            return ((net.thevpc.nuts.io.NPrintStream) value).asPrintStream();
+        }
+        if (value instanceof OutputStream) {
+            return new PrintStream((OutputStream) value);
+        }
+        return new PrintStream(NULL_OUTPUT_STREAM);
+    }
+
+    protected int evalBinaryHereDocOperation(NshCommandNode left, NshCommandNode right, NshContext context) {
+        if (!(right instanceof net.thevpc.nsh.parser.Yaccer.HereDocTarget)) {
+            throw new NshException(NMsg.ofC("invalid here-document target %s", right), 1);
+        }
+        net.thevpc.nsh.parser.Yaccer.HereDocTarget hereDoc = (net.thevpc.nsh.parser.Yaccer.HereDocTarget) right;
+        String body = hereDoc.getBody();
+        if (!hereDoc.isQuoted()) {
+            body = expandHereDocText(body, context);
+        }
+        InputStream in = new ByteArrayInputStream(body.getBytes());
+        NshContext leftContext = context.nsh().createRedirectContext(context).setIn(in);
+        try {
+            return context.nsh().evalNode(left, leftContext);
+        } finally {
+            try {
+                in.close();
+            } catch (IOException e) {
+                // ignore
+            }
+        }
+    }
+
+    private String expandHereDocText(String text, NshContext context) {
+        StringBuilder sb = new StringBuilder();
+        char[] chars = text.toCharArray();
+        for (int i = 0; i < chars.length; i++) {
+            char c = chars[i];
+            if (c == '\\' && i + 1 < chars.length) {
+                char n = chars[i + 1];
+                if (n == '$' || n == '`' || n == '\\') {
+                    sb.append(n);
+                    i++;
+                } else if (n == '\n') {
+                    i++;
+                } else {
+                    sb.append(c);
+                }
+            } else if (c == '$') {
+                if (i + 1 < chars.length && chars[i + 1] == '{') {
+                    int end = text.indexOf('}', i + 2);
+                    if (end > 0) {
+                        sb.append(evalDollarExpression(text.substring(i + 2, end), context));
+                        i = end;
+                    } else {
+                        sb.append('$');
+                    }
+                } else {
+                    int j = i + 1;
+                    StringBuilder name = new StringBuilder();
+                    if (j < chars.length && "?!#$*@-".indexOf(chars[j]) >= 0) {
+                        name.append(chars[j]);
+                        j++;
+                    } else {
+                        while (j < chars.length && (Character.isLetterOrDigit(chars[j]) || chars[j] == '_')) {
+                            name.append(chars[j]);
+                            j++;
+                        }
+                    }
+                    if (name.length() > 0) {
+                        sb.append(evalDollarExpression(name.toString(), context));
+                        i = j - 1;
+                    } else {
+                        sb.append('$');
+                    }
+                }
+            } else if (c == '`') {
+                int end = text.indexOf('`', i + 1);
+                if (end > 0) {
+                    sb.append(evalAntiQuotesExpression(text.substring(i + 1, end), context));
+                    i = end;
+                } else {
+                    sb.append('`');
+                }
+            } else {
+                sb.append(c);
+            }
+        }
+        return sb.toString();
+    }
+
+    private String evalRedirectTarget(NshCommandNode right, NshContext context) {        if (right instanceof NshCmdLineNode) {
+            List<String> all = new ArrayList<>();
+            for (NshArgumentNode arg : (NshCmdLineNode) right) {
+                String[] values = arg.evalString(context);
+                for (String v : values) {
+                    all.add(v);
+                }
+            }
+            if (all.size() == 1) {
+                return all.get(0);
+            }
+            if (all.isEmpty()) {
+                throw new NshException(NMsg.ofC("missing redirection target"), 1);
+            }
+            throw new NshException(NMsg.ofC("ambiguous redirection target %s", all), 1);
+        }
+        throw new NshException(NMsg.ofC("invalid redirection target %s", right), 1);
     }
 
     @Override
@@ -209,6 +483,44 @@ public class NshEvaluatorBase implements NshEvaluator {
     }
 
     @Override
+    public int evalFdRedirectOperation(String opString, NshCommandNode node, NshContext context) {
+        int i = 0;
+        while (i < opString.length() && Character.isDigit(opString.charAt(i))) {
+            i++;
+        }
+        boolean inputDup = opString.startsWith("<", i);
+        int source = i == 0 ? (inputDup ? 0 : 1) : Integer.parseInt(opString.substring(0, i));
+        String rest = opString.substring(i);
+        if (!rest.startsWith(">&") && !rest.startsWith("<&")) {
+            throw new NshException(NMsg.ofC("unsupported fd redirection %s", opString), 1);
+        }
+        String targetPart = rest.substring(2);
+        Object value;
+        if ("-".equals(targetPart)) {
+            value = CLOSED_FD;
+        } else {
+            int target = Integer.parseInt(targetPart);
+            value = getFd(context, target);
+        }
+        boolean execOnly = isExecOnly(node);
+        NshContext targetContext = execOnly ? context : context.nsh().createRedirectContext(context);
+        setFd(targetContext, source, value);
+        return context.nsh().evalNode(node, targetContext);
+    }
+
+    private static final Object CLOSED_FD = new Object();
+
+    private static final OutputStream NULL_OUTPUT_STREAM = new OutputStream() {
+        @Override
+        public void write(int b) {
+        }
+
+        @Override
+        public void write(byte[] b, int off, int len) {
+        }
+    };
+
+    @Override
     public String evalCommandAndReturnString(NshCommandNode command, NshContext context) {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         NshContext c2 = context.nsh().createNewContext(context, context.getServiceName(), context.getArgsArray());
@@ -227,6 +539,9 @@ public class NshEvaluatorBase implements NshEvaluator {
 
     @Override
     public String evalDollarName(String name, NshContext context) {
+        if (context.nsh().getOptions().isNounset() && context.vars().findVar(name) == null) {
+            throw new NshException(NMsg.ofC("%s: unbound variable", name), 1);
+        }
         return (String.valueOf(context.vars().get(name, "")));
     }
 
@@ -250,6 +565,9 @@ public class NshEvaluatorBase implements NshEvaluator {
             return evalDollarSharp(context);
         } else if (str.equals("?")) {
             return evalDollarInterrogation(context);
+        } else if (str.equals("!")) {
+            net.thevpc.nsh.jobs.NshJob job = context.nsh().getJobManager().last();
+            return job == null ? "" : String.valueOf(job.getId());
         } else if (str.isEmpty()) {
             //do nothing
             return "";

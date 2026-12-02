@@ -3,6 +3,11 @@ package net.thevpc.nsh.parser;
 import java.util.*;
 
 public class DefaultLexer extends AbstractLexer {
+    private static final Set<String> KEYWORDS = new HashSet<>(Arrays.asList(
+            "if", "then", "elif", "else", "fi",
+            "while", "until", "do", "done",
+            "for", "in", "case", "esac", "function"
+    ));
     private final NshParser nshParser;
     public Stack<Context> ctx = new Stack<>();
     private LinkedList<Token> tokensBuffer = new LinkedList<>();
@@ -11,12 +16,30 @@ public class DefaultLexer extends AbstractLexer {
         this.nshParser = nshParser;
     }
 
+    public NshParser nshParser() {
+        return nshParser;
+    }
+
     public Token continueReadDollarWord() {
         StrReader reader = nshParser.strReader();
         int char0 = reader.peekChar();
         if (char0 == '$') {
             StringBuilder sb = new StringBuilder();
             reader.read();
+            // single character special parameters: $?, $#, $$, $!, $*, $@, $-
+            int first = reader.peekChar();
+            switch (first) {
+                case '?':
+                case '#':
+                case '$':
+                case '!':
+                case '*':
+                case '@':
+                case '-': {
+                    reader.read();
+                    return new Token("$WORD", String.valueOf((char) first), "$" + (char) first);
+                }
+            }
             while (true) {
                 int n = reader.read();
                 if (n < 0) {
@@ -89,9 +112,13 @@ public class DefaultLexer extends AbstractLexer {
                     break;
                 }
             }
-            return new Token("WORD", sb.toString(), sb.toString());
+            return new Token(isKeyword(sb.toString()) ? sb.toString() : "WORD", sb.toString(), sb.toString());
         }
         throw new IllegalArgumentException("unsupported");
+    }
+
+    private static boolean isKeyword(String word) {
+        return KEYWORDS.contains(word);
     }
 
 

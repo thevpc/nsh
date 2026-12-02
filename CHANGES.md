@@ -1,5 +1,109 @@
 # NSH Command Additions
 
+## Shell language additions
+
+### Functions
+
+- `name() { ... }`, `function name { ... }` and `function name() { ... }`.
+- Function arguments (`$1`, `$#`, `$@`, ...), `$0` = function name.
+- `return [n]`, `local name[=value]`.
+- Functions take precedence over builtins; `command name` bypasses functions.
+- `type name` reports functions.
+- `unset name` removes variables, `unset -f name` removes functions.
+
+### Control flow
+
+- Braced groups `{ ...; }`.
+- `if` / `elif` / `else` / `fi`.
+- `while` / `until` / `do` / `done`.
+- `for name [in words]; do ...; done`.
+- `case word in pattern) ...;; esac` with glob patterns.
+- `break [n]`, `continue [n]`.
+- Keyword tokenization is now word-boundary aware.
+
+### Job control
+
+- `cmd &` and `cmd & other` create tracked background jobs.
+- `jobs [-l]`, `wait [job...]`, `fg [job]`, `bg [job]`, `disown [job...]`.
+- `kill %n` for jobs, `$!` for the last background job id.
+- Background jobs get `/dev/null` as stdin so they do not steal terminal input.
+
+### Redirections and script input
+
+- Here-documents: `<<EOF`, `<<-EOF`, quoted delimiters.
+- `2>&1`, `1>&2`, `2>&-`, `1>&-`, `>&1`, `>&2`, and generic `n>&m` /
+  `n<&m` / `n>&-` descriptors.
+- Generic fd-prefixed output/input: `3>file`, `3>>file`, `3<file`, plus
+  `exec 3>file`.
+- Redirections are now applied left-to-right, so `>file 2>&1` and
+  `2>&1 >file` behave like Bash.
+- Redirection does not create a subshell: variables set by a redirected
+  command (for example `read x < file`) persist.
+
+### Arrays and expressions
+
+- Indexed arrays: `a=(one two)`, `a[1]=value`, `${a[0]}`, `${a[@]}`,
+  `${#a[@]}`.
+- `[[ ... ]]`: string equality/ordering, regex `=~`, numeric tests,
+  unary file tests, `&&`, `||`, `!`.
+- `case` fallthrough: `;&` and `;;&`.
+- Arithmetic `$(( ))` now resolves variable names and `$var`.
+
+### Scripting builtins and options
+
+- `read [-r] [name...]`, `shift [n]`, `eval ...`, `exec ...`.
+- `set -- args...`, `set -e/+e`, `set -u/+u`, `set -x/+x`,
+  `set -o pipefail/+o pipefail`.
+- `trap ... EXIT` (other signal names are stored but not delivered).
+- `getopts optstring name [args...]`.
+- Arithmetic expansion `$(( ... ))` for integers, `+ - * / %`,
+  comparisons, `&&`, `||`, `!`, and parentheses.
+
+## Pipeline and Redirection Fixes
+
+### Parser
+
+- Implemented the previously unimplemented `BinOp`, `UnOpSuffix` and `UnOpPrefix`
+  AST nodes used by the active grammar, so `|`, `&&`, `||`, `&` and redirections
+  actually execute instead of throwing `not yet implemented`.
+- Fixed operator precedence: redirections bind tighter than `|`, which binds
+  tighter than `&&`/`||`, which bind tighter than `;`/newlines.
+- Redirection tokens (`>`, `>>`, `<`, `&>`, `&>>`, `2>`, `2>>`, ...) are now
+  command separators instead of being passed as literal arguments.
+- Added `$?`, `$#`, `$$`, `$!`, `$*`, `$@` and standalone `!` tokenization.
+- Parentheses no longer leak a trailing `)` into the command arguments.
+
+### Evaluation
+
+- Replaced the `PipedInputStream`/`PipedOutputStream` based pipeline with a
+  bounded, thread-safe in-memory `NshPipe`. This removes the intermittent
+  `Write end dead` / `Pipe closed` failures and supports writes larger than
+  the pipe buffer.
+- Pipeline producer output is flushed and closed before EOF is signalled, and
+  the read side is closed when the consumer exits early so producers cannot
+  deadlock.
+- Pipeline exit status is now the status of the last command.
+- Implemented `>`, `>>`, `<`, `&>`, `&>>`, `2>` and `2>>` redirections.
+- `false; echo ok` now continues after the failing command (unless `set -e`).
+- Child contexts get their own copied session, so redirecting a pipeline stage
+  no longer replaces the shell's terminal streams.
+
+### External Commands
+
+- External commands are executed with a plain `ProcessBuilder` and their
+  stdin/stdout/stderr are wired to the shell context. External commands can
+  now participate in pipelines and redirections.
+- External exit codes are propagated instead of always returning `0`.
+- Binary executables are no longer mistaken for scripts (reading their first
+  line used to throw `MalformedInputException`).
+
+### Commands
+
+- `cat`, `grep`, `head` and `tail` now read from standard input, so they can be
+  used on the right hand side of a pipe.
+- `head`/`tail` default to 10 lines and support `-n N` and `-N`.
+- `echo -e` now actually applies escape processing.
+
 ## Summary
 
 Added three essential POSIX commands to NSH (Nuts Shell) to improve shell compatibility and reduce dependency on external system commands.

@@ -21,7 +21,8 @@ public class DollarCurlBracketContext extends AbstractContext {
         }
         char rc=(char)r;
         if (r == '#') {
-            return this.reader.lexer().processContext("#" ,new SharpContext(this.reader));
+            reader.read();
+            return new Token("#", "#", "#");
         }
         if (reader.readString("}")) {
             return null;

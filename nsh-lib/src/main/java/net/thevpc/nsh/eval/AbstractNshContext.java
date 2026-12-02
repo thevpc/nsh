@@ -40,8 +40,14 @@ public abstract class AbstractNshContext implements NshContext {
 
 
     private final List<String> args = new ArrayList<>();
+    private final NshFdTable fds = new NshFdTable();
     private NSession session;
     private String serviceName;
+
+    @Override
+    public NshFdTable fds() {
+        return fds;
+    }
 
     @Override
     public InputStream in() {

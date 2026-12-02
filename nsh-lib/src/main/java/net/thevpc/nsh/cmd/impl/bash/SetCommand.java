@@ -58,19 +58,91 @@ public class SetCommand extends NshBuiltinDefault {
         NSession session = context.getSession();
         Options options = context.getOptions();
         NArg a = cmdLine.peek().get();
+        if ("--".equals(a.image())) {
+            cmdLine.skip();
+            context.getShellContext().setArgs(cmdLine.toStringArray());
+            cmdLine.skipAll();
+            options.positionalOnly = true;
+            return true;
+        }
+        if (a.isOption()) {
+            String key = a.key();
+            if ("-o".equals(key) || "+o".equals(key)) {
+                boolean enable = key.startsWith("-");
+                cmdLine.skip();
+                if (cmdLine.hasNext()) {
+                    String name = cmdLine.next().get().image();
+                    applyOption(options, name, enable);
+                }
+                return true;
+            }
+            if (key.length() == 2 && (key.startsWith("-") || key.startsWith("+"))) {
+                boolean enable = key.startsWith("-");
+                char c = key.charAt(1);
+                cmdLine.skip();
+                switch (c) {
+                    case 'e':
+                        options.errExit = enable;
+                        return true;
+                    case 'u':
+                        options.nounset = enable;
+                        return true;
+                    case 'x':
+                        options.xtrace = enable;
+                        return true;
+                }
+            }
+            return false;
+        }
         if (a.isNonOption()) {
             if (a.isKeyValue()) {
                 options.vars.put(a.key(), a.getStringValue().get());
+                cmdLine.skip();
                 return true;
             }
         }
         return false;
     }
 
+    private void applyOption(Options options, String name, boolean enable) {
+        switch (name) {
+            case "pipefail":
+                options.pipefail = enable;
+                break;
+            case "errexit":
+            case "e":
+                options.errExit = enable;
+                break;
+            case "nounset":
+            case "u":
+                options.nounset = enable;
+                break;
+            case "xtrace":
+            case "x":
+                options.xtrace = enable;
+                break;
+            default:
+                break;
+        }
+    }
+
     @Override
     protected void main(NCmdLine cmdLine, NshExecutionContext context) {
         Options options = context.getOptions();
-        if (options.vars.isEmpty()) {
+        if (options.errExit != null) {
+            context.getShell().getOptions().setErrExit(options.errExit);
+        }
+        if (options.nounset != null) {
+            context.getShell().getOptions().setNounset(options.nounset);
+        }
+        if (options.pipefail != null) {
+            context.getShell().getOptions().setPipefail(options.pipefail);
+        }
+        if (options.xtrace != null) {
+            context.getShell().getOptions().setXtrace(options.xtrace);
+        }
+        if (options.vars.isEmpty() && options.errExit == null && options.nounset == null
+                && options.pipefail == null && options.xtrace == null && !options.positionalOnly) {
             List<String> results = new ArrayList<>();
             for (Map.Entry<Object, Object> entry : context.vars().getAll().entrySet()) {
                 results.add(entry.getKey() + "=" + entry.getValue());
@@ -89,6 +161,11 @@ public class SetCommand extends NshBuiltinDefault {
     private static class Options {
 
         LinkedHashMap<String, String> vars = new LinkedHashMap<>();
+        Boolean errExit;
+        Boolean nounset;
+        Boolean pipefail;
+        Boolean xtrace;
+        boolean positionalOnly;
     }
     @Override
     protected boolean nextNonOption(NArg arg, NCmdLine cmdLine, NshExecutionContext context) {

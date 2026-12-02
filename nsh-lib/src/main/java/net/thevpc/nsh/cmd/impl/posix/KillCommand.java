@@ -75,7 +75,16 @@ public class KillCommand extends NshBuiltinDefault {
             throw new NshException(NMsg.ofC("kill: usage: kill [-s sigspec | -n signum | -sigspec] pid | jobspec ... or kill -l [sigspec]"), 2);
         }
         for (String pid : options.pids) {
-            NPs.of().killProcess(pid);
+            if (pid.startsWith("%")) {
+                net.thevpc.nsh.jobs.NshJob job = context.getShell().getJobManager().find(pid);
+                if (job == null) {
+                    context.err().println("kill: " + pid + ": no such job");
+                } else {
+                    job.cancel();
+                }
+            } else {
+                NPs.of().killProcess(pid);
+            }
         }
     }
 

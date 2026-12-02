@@ -188,6 +188,8 @@ public class EchoCommand extends NshBuiltinDefault {
                     }
                 }
             }
+            options.message.setLength(0);
+            options.message.append(sb);
         }
         if (options.highlighter == null) {
             ns = options.message.toString();
