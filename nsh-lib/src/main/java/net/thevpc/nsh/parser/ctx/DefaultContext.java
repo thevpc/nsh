@@ -61,6 +61,90 @@ public class DefaultContext extends AbstractContext {
         return c >= '0' && c <= '9';
     }
 
+    private Token readAnsiCString(StrReader reader) {
+        StringBuilder sb = new StringBuilder();
+        while (true) {
+            int r = reader.read();
+            if (r < 0 || r == '\'') {
+                break;
+            }
+            if (r == '\\') {
+                int n = reader.read();
+                if (n < 0) {
+                    break;
+                }
+                switch ((char) n) {
+                    case 'n':
+                        sb.append('\n');
+                        break;
+                    case 't':
+                        sb.append('\t');
+                        break;
+                    case 'r':
+                        sb.append('\r');
+                        break;
+                    case 'a':
+                        sb.append('\u0007');
+                        break;
+                    case 'b':
+                        sb.append('\b');
+                        break;
+                    case 'f':
+                        sb.append('\f');
+                        break;
+                    case 'v':
+                        sb.append('\u000b');
+                        break;
+                    case '\\':
+                        sb.append('\\');
+                        break;
+                    case '\'':
+                        sb.append('\'');
+                        break;
+                    case '"':
+                        sb.append('"');
+                        break;
+                    case 'x': {
+                        StringBuilder hex = new StringBuilder();
+                        while (hex.length() < 2) {
+                            int c = reader.peekChar();
+                            if ((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')) {
+                                hex.append((char) reader.read());
+                            } else {
+                                break;
+                            }
+                        }
+                        if (hex.length() > 0) {
+                            sb.append((char) Integer.parseInt(hex.toString(), 16));
+                        }
+                        break;
+                    }
+                    case '0': {
+                        StringBuilder oct = new StringBuilder();
+                        while (oct.length() < 3) {
+                            int c = reader.peekChar();
+                            if (c >= '0' && c <= '7') {
+                                oct.append((char) reader.read());
+                            } else {
+                                break;
+                            }
+                        }
+                        if (oct.length() > 0) {
+                            sb.append((char) Integer.parseInt(oct.toString(), 8));
+                        }
+                        break;
+                    }
+                    default:
+                        sb.append((char) n);
+                        break;
+                }
+            } else {
+                sb.append((char) r);
+            }
+        }
+        return new Token("STR", sb.toString(), sb.toString());
+    }
+
     private Token tryReadFdDupWithoutPrefix() {
         StrReader reader = this.reader.strReader();
         int c = reader.peekChar();
@@ -110,6 +194,18 @@ public class DefaultContext extends AbstractContext {
         }
         if (reader.readString("${")) {
             return this.reader.lexer().processContext("${" ,new DollarCurlBracketContext(this.reader));
+        }
+        if (reader.readString("<(")) {
+            return this.reader.lexer().processContext("<(", new DollarParContext(this.reader));
+        }
+        if (reader.readString(">(")) {
+            return this.reader.lexer().processContext(">(", new DollarParContext(this.reader));
+        }
+        if (reader.readString("$'")) {
+            return readAnsiCString(reader);
+        }
+        if (reader.readString("$\"")) {
+            return this.reader.lexer().processContext("\"", new DoubleQuotedContext(this.reader));
         }
         if (rc == '$') {
             return this.reader.lexer().continueReadDollarWord();

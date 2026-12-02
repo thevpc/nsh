@@ -1,0 +1,62 @@
+package net.thevpc.nsh.cmd.impl.bash;
+
+import net.thevpc.nuts.cmdline.NArg;
+import net.thevpc.nuts.cmdline.NCmdLine;
+import net.thevpc.nuts.spi.NComponentScope;
+import net.thevpc.nuts.spi.NScopeType;
+import net.thevpc.nsh.cmd.NshBuiltinDefault;
+import net.thevpc.nsh.err.NshStatusException;
+import net.thevpc.nsh.eval.NshExecutionContext;
+import net.thevpc.nsh.parser.Yaccer;
+import net.thevpc.nuts.reflect.NScore;
+import net.thevpc.nuts.reflect.NScorable;
+
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * {@code let expr...} - evaluate integer arithmetic expressions.
+ *
+ * @author thevpc
+ */
+@NComponentScope(NScopeType.WORKSPACE)
+@NScore(fixed = NScorable.DEFAULT_SCORE)
+public class LetCommand extends NshBuiltinDefault {
+
+    public LetCommand() {
+        super("let", Options.class);
+    }
+
+    @Override
+    protected boolean nextOption(NArg arg, NCmdLine cmdLine, NshExecutionContext context) {
+        return nextNonOption(arg, cmdLine, context);
+    }
+
+    @Override
+    protected boolean nextNonOption(NArg arg, NCmdLine cmdLine, NshExecutionContext context) {
+        Options options = context.getOptions();
+        while (cmdLine.hasNext()) {
+            options.expr.add(cmdLine.next().get().image());
+        }
+        return true;
+    }
+
+    @Override
+    protected void main(NCmdLine cmdLine, NshExecutionContext context) {
+        Options options = context.getOptions();
+        if (options.expr.isEmpty()) {
+            throw new NshStatusException(1);
+        }
+        long value = 0;
+        for (String e : options.expr) {
+            value = Yaccer.evalArithmetic(e, context.getShellContext());
+        }
+        if (value == 0) {
+            throw new NshStatusException(1);
+        }
+    }
+
+    private static class Options {
+        List<String> expr = new ArrayList<>();
+    }
+}

@@ -77,3 +77,6 @@ net.thevpc.nsh.cmd.impl.bash.ExportCommand
 net.thevpc.nsh.cmd.impl.bash.DeclareCommand
 net.thevpc.nsh.cmd.impl.bash.TypesetCommand
 net.thevpc.nsh.cmd.impl.bash.ReadonlyCommand
+net.thevpc.nsh.cmd.impl.bash.LetCommand
+net.thevpc.nsh.cmd.impl.bash.MapfileCommand
+net.thevpc.nsh.cmd.impl.bash.ReadarrayCommand

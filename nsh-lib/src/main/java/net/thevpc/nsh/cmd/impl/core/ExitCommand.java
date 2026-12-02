@@ -60,6 +60,7 @@ public class ExitCommand extends NshBuiltinCore {
         if (arg.asInt().isPresent()) {
             cmdLine.next().get();
             options.code = arg.asInt().get();
+            options.hasCode = true;
             return true;
         }
         return false;
@@ -68,12 +69,14 @@ public class ExitCommand extends NshBuiltinCore {
     @Override
     protected void main(NCmdLine cmdLine, NshExecutionContext context) {
         Options options = context.getOptions();
-        throw new NshQuitException(options.code);
+        int code = options.hasCode ? options.code : context.getShellContext().getLastResult().getCode();
+        throw new NshQuitException(code);
     }
 
     private static class Options {
 
         int code;
+        boolean hasCode;
     }
 
 }

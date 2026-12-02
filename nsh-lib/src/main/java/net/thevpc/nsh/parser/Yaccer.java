@@ -20,9 +20,10 @@ import net.thevpc.nuts.expr.NGlob;
 import net.thevpc.nuts.util.NIllegalArgumentException;
 import net.thevpc.nuts.text.NMsg;
 
+import java.io.OutputStream;
+import java.io.PrintStream;
 import java.util.*;
 import java.util.stream.Collectors;
-
 public class Yaccer {
 
     private static final Set<String> COMMAND_KEYWORDS = new HashSet<>(Arrays.asList(
@@ -320,6 +321,9 @@ public class Yaccer {
             Token not = getLexer().nextToken();
             NshCommandNode next = readScriptL2();
             return new UnOpPrefix(not, next);
+        }
+        if (u.type.equals("((")) {
+            return readArithmeticCommand();
         }
         if (u.type.equals("(")) {
             return readScriptPar();
@@ -979,6 +983,26 @@ public class Yaccer {
         return new DoubleBracketNode(tokens);
     }
 
+    private NshCommandNode readArithmeticCommand() {
+        Token t = expect("((");
+        StringBuilder expr = new StringBuilder();
+        if (t.value instanceof List) {
+            for (Object item : (List<?>) t.value) {
+                if (item instanceof Token) {
+                    Token sub = (Token) item;
+                    if (!sub.isWhite() && !sub.isNewline()) {
+                        if ("$WORD".equals(sub.type)) {
+                            expr.append(sub.value);
+                        } else {
+                            expr.append(sub.getImage());
+                        }
+                    }
+                }
+            }
+        }
+        return new ArithmeticCommandNode(expr.toString());
+    }
+
     public NshCommandNode readCommandL1() {
         getLexer().skipWhites();
         Token t = getLexer().peekToken();
@@ -1363,14 +1387,31 @@ public class Yaccer {
                         }
                     }
                 }
-                return String.valueOf(NshArithmetic.evaluate(expr.toString(), name -> {
-                    String s = context.vars().get(name, "0");
-                    try {
-                        return Long.parseLong(s == null || s.trim().isEmpty() ? "0" : s.trim());
-                    } catch (NumberFormatException ex) {
-                        return 0L;
-                    }
-                }));
+                return String.valueOf(evalArithmetic(expr.toString(), context));
+            }
+            case "<(": {
+                List<Token> subTokens = new ArrayList<>((Collection<? extends Token>) token.value);
+                if (subTokens.isEmpty()) {
+                    return "";
+                }
+                Yaccer yy2 = new Yaccer(new PreloadedLexer(subTokens));
+                NshCommandNode subCommand = yy2.readScript();
+                if (subCommand == null) {
+                    return "";
+                }
+                net.thevpc.nuts.io.NPath temp = net.thevpc.nuts.io.NPath.ofTempFile();
+                try (OutputStream os = temp.getOutputStream(); PrintStream ps = new PrintStream(os)) {
+                    NshContext c2 = context.nsh().createNewContext(context);
+                    c2.setOut(ps);
+                    context.nsh().evalNode(subCommand, c2);
+                    ps.flush();
+                } catch (java.io.IOException ex) {
+                    throw new NshException(NMsg.ofC("%s", ex), ex, 1);
+                }
+                return NGlob.of().escape(temp.toString());
+            }
+            case ">(": {
+                throw new NshException(NMsg.ofP("output process substitution is not supported yet"), 1);
             }
             case "`":
             case "$(": {
@@ -1417,6 +1458,20 @@ public class Yaccer {
         }
     }
 
+
+    public static long evalArithmetic(String expr, NshContext context) {
+        return NshArithmetic.evaluate(expr,
+                name -> {
+                    String s = context.vars().get(name, "0");
+                    try {
+                        return Long.parseLong(s == null || s.trim().isEmpty() ? "0" : s.trim());
+                    } catch (NumberFormatException ex) {
+                        return 0L;
+                    }
+                },
+                (name, value) -> context.vars().set(name, String.valueOf(value))
+        );
+    }
 
     private static String escapeGlobOnly(String s) {
         StringBuilder sb = new StringBuilder();
@@ -1812,6 +1867,24 @@ public class Yaccer {
         }
     }
 
+    public static class ArithmeticCommandNode implements NshCommandNode {
+        private final String expression;
+
+        public ArithmeticCommandNode(String expression) {
+            this.expression = expression;
+        }
+
+        @Override
+        public int eval(NshContext context) {
+            return evalArithmetic(expression, context) == 0 ? 1 : 0;
+        }
+
+        @Override
+        public String toString() {
+            return "((" + expression + "))";
+        }
+    }
+
     public static class DoubleBracketNode implements NshCommandNode {
         private final List<Token> tokens;
 
@@ -1822,8 +1895,23 @@ public class Yaccer {
         @Override
         public int eval(NshContext context) {
             List<String> terms = new ArrayList<>();
-            for (Token t : tokens) {
-                if (isDoubleBracketOperator(t.type)) {
+            for (int i = 0; i < tokens.size(); i++) {
+                Token t = tokens.get(i);
+                if ("=~".equals(t.type)) {
+                    terms.add("=~");
+                    StringBuilder pattern = new StringBuilder();
+                    int j = i + 1;
+                    while (j < tokens.size()) {
+                        Token pt = tokens.get(j);
+                        if ("&&".equals(pt.type) || "||".equals(pt.type)) {
+                            break;
+                        }
+                        pattern.append(tokenRawText(pt));
+                        j++;
+                    }
+                    terms.add(pattern.toString());
+                    i = j - 1;
+                } else if (isDoubleBracketOperator(t.type)) {
                     terms.add(t.type);
                 } else {
                     terms.add(evalTokenString(t, context));
@@ -1836,6 +1924,20 @@ public class Yaccer {
         @Override
         public String toString() {
             return "[[ ... ]]";
+        }
+    }
+
+    private static String tokenRawText(Token t) {
+        switch (t.type) {
+            case "WORD":
+            case "STR":
+            case "$WORD":
+                return String.valueOf(t.value);
+            case "\"":
+            case "'":
+                return t.getImage();
+            default:
+                return t.getImage();
         }
     }
 
@@ -1929,6 +2031,23 @@ public class Yaccer {
                 String operand = terms.get(pos++);
                 if ("-v".equals(left)) {
                     return context.vars().findVar(operand) != null;
+                }
+                if ("-o".equals(left)) {
+                    switch (operand) {
+                        case "pipefail":
+                            return context.nsh().getOptions().isPipefail();
+                        case "errexit":
+                        case "e":
+                            return context.nsh().getOptions().isErrExit();
+                        case "nounset":
+                        case "u":
+                            return context.nsh().getOptions().isNounset();
+                        case "xtrace":
+                        case "x":
+                            return context.nsh().getOptions().isXtrace();
+                        default:
+                            return false;
+                    }
                 }
                 return test(left, operand);
             }

@@ -56,8 +56,30 @@
   `set -o pipefail/+o pipefail`.
 - `trap ... EXIT` (other signal names are stored but not delivered).
 - `getopts optstring name [args...]`.
+- `printf`, `export`, `declare`, `typeset`, `readonly`, `let`,
+  `mapfile`/`readarray`, `kill -l`
+- `exit` with no argument now uses the last command status
 - Arithmetic expansion `$(( ... ))` for integers, `+ - * / %`,
-  comparisons, `&&`, `||`, `!`, and parentheses.
+  comparisons, `&&`, `||`, `!`, parentheses, bitwise/shift operators,
+  assignments, `++`/`--`, ternary, and variable names.
+- Arithmetic command `(( ... ))`.
+
+### Parameter expansion and arrays
+
+- `${x:-default}`, `${x:=...}`, `${x:+...}`, `${x:?...}`
+- `${x#pat}`, `${x##pat}`, `${x%pat}`, `${x%%pat}`
+- `${x/pat/rep}`, `${x//pat/rep}`
+- `${x:offset:length}`, `${!var}`
+- `${a[@]}`, `${a[*]}`, `${#a[@]}`, quoted `"${a[@]}"`, slices
+- `a=(...)`, `a+=(...)`, `a[n]=v`, `unset 'a[n]'`
+
+### Expressions and quoting
+
+- `[[ ... ]]`: `==`, `!=`, `=~` with `BASH_REMATCH`, string ordering,
+  numeric tests, unary file tests, `-nt/-ot/-ef`, `-o`, `&&`, `||`, `!`
+- `case` fallthrough `;&` and continue matching `;;&`
+- ANSI-C quoting `$'...'`, locale quoting `$"..."`
+- input process substitution `<(cmd)`
 
 ## Pipeline and Redirection Fixes
 

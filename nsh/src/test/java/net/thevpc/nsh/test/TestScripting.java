@@ -78,6 +78,18 @@ public class TestScripting {
         assertOut("1\n", "echo $((3 > 2))");
         assertOut("10\n", "x=5; echo $((x*2))");
         assertOut("6\n", "x=5; echo $(($x+1))");
+        assertOut("1\n2\n3\n", "x=1; echo $((x++)); echo $x; echo $((++x))");
+        assertOut("7\n", "x=5; ((x+=2)); echo $x");
+        assertOut("1\n8\n", "echo $((5 & 3)); echo $((1<<3))");
+        assertOut("2\n", "echo $((1?2:3))");
+        assertOut("5\n", "let x=2+3; echo $x");
+    }
+
+    @Test
+    public void testDoubleBracketExtensions() {
+        assertOut("0\n", "[[ /etc/passwd -ef /etc/passwd ]]; echo $?");
+        assertOut("0\n", "set -o pipefail; [[ -o pipefail ]]; echo $?");
+        assertOut("abc-123\n", "[[ \"abc123\" =~ ([a-z]+)([0-9]+) ]]; echo ${BASH_REMATCH[1]}-${BASH_REMATCH[2]}");
     }
 
     @Test
@@ -143,5 +155,33 @@ public class TestScripting {
         ctx.getSession().terminal(NTerminal.ofMem());
         c.run();
         Assertions.assertEquals("hi\nbye\n", ctx.getSession().out().toString());
+    }
+
+    @Test
+    public void testExitWithoutArgumentUsesLastStatus() {
+        Nsh c = new Nsh(new NshConfig()
+                .setIncludeDefaultBuiltins(true).setIncludeExternalExecutor(true)
+                .setArgs());
+        NshContext ctx = c.getRootContext();
+        ctx.getSession().terminal(NTerminal.ofMem());
+        try {
+            c.executeScript("false; exit", ctx);
+            Assertions.fail("exit should terminate the shell");
+        } catch (NshQuitException e) {
+            Assertions.assertEquals(1, e.exitCode());
+        }
+    }
+
+    @Test
+    public void testMapfile() {
+        NPath file = NPath.ofTempFolder().resolve("mapfile.txt");
+        NPath.of(file.toString()).writeString("a\nb\n");
+        assertOut("2 b\n", "mapfile arr < " + file + "; echo ${#arr[@]} ${arr[1]}");
+    }
+
+    @Test
+    public void testKillList() {
+        Result r = run("kill -l");
+        Assertions.assertTrue(r.out.contains("TERM"), r.out);
     }
 }

@@ -58,6 +58,9 @@ public class KillCommand extends NshBuiltinDefault {
         if ((a = cmdLine.nextFlag("-9").orNull()) != null) {
             options.signal = -9;
             return true;
+        } else if ((a = cmdLine.nextFlag("-l").orNull()) != null) {
+            options.list = true;
+            return true;
         } else if (cmdLine.peek().get().isNonOption()) {
             String pid = cmdLine.nextNonOption("file", NArgValueComplete.ofFlags(NArgCompleteFlag.FILENAMES))
                     .flatMap(NArg::asString).get();
@@ -71,6 +74,10 @@ public class KillCommand extends NshBuiltinDefault {
     @Override
     protected void main(NCmdLine cmdLine, NshExecutionContext context) {
         Options options = context.getOptions();
+        if (options.list) {
+            context.out().println("HUP INT QUIT ILL TRAP ABRT BUS FPE KILL USR1 SEGV USR2 PIPE ALRM TERM CHLD CONT STOP TSTP TTIN TTOU");
+            return;
+        }
         if (options.pids.isEmpty()) {
             throw new NshException(NMsg.ofC("kill: usage: kill [-s sigspec | -n signum | -sigspec] pid | jobspec ... or kill -l [sigspec]"), 2);
         }
@@ -92,6 +99,7 @@ public class KillCommand extends NshBuiltinDefault {
     private static class Options {
 
         int signal = -9;
+        boolean list;
         List<String> pids = new ArrayList<>();
     }
 

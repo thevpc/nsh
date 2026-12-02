@@ -96,4 +96,15 @@ public class TestExpansion {
         assertOut("a b c\n", "a=(a b); a+=(c); echo ${a[@]}");
         assertOut("a c\n", "a=(a b c); unset 'a[1]'; echo ${a[@]}");
     }
+
+    @Test
+    public void testAnsiCQuoting() {
+        assertOut("a\tb\n", "echo $'a\\tb'");
+        assertOut("A\n", "echo $'\\x41'");
+    }
+
+    @Test
+    public void testInputProcessSubstitution() {
+        assertOut("hello\n", "cat <(echo hello)");
+    }
 }
