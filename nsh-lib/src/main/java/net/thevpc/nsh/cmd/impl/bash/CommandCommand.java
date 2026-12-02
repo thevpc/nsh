@@ -31,8 +31,12 @@ import net.thevpc.nuts.cmdline.NCmdLine;
 import net.thevpc.nuts.core.NSession;
 import net.thevpc.nuts.spi.NComponentScope;
 import net.thevpc.nuts.spi.NScopeType;
+import net.thevpc.nsh.cmd.NshBuiltin;
 import net.thevpc.nsh.cmd.NshBuiltinDefault;
 import net.thevpc.nsh.eval.NshExecutionContext;
+import net.thevpc.nsh.err.NshStatusException;
+import net.thevpc.nsh.parser.nodes.NshFunction;
+import net.thevpc.nuts.platform.NEnv;
 import net.thevpc.nuts.reflect.NScore;
 import net.thevpc.nuts.reflect.NScorable;
 
@@ -58,7 +62,13 @@ public class CommandCommand extends NshBuiltinDefault {
         Options options = context.getOptions();
         NArg a = null;
         //inverse configuration order
-        if (context.configureFirst(cmdLine)) {
+        if ((a = cmdLine.nextFlag("-v").orNull()) != null) {
+            options.mode = "v";
+            return true;
+        } else if ((a = cmdLine.nextFlag("-V").orNull()) != null) {
+            options.mode = "V";
+            return true;
+        } else if (context.configureFirst(cmdLine)) {
             return true;
         } else if ((a = cmdLine.nextFlag("-p").orNull()) != null) {
             options.p = a.getBooleanValue().get();
@@ -77,6 +87,46 @@ public class CommandCommand extends NshBuiltinDefault {
     @Override
     protected void main(NCmdLine cmdLine, NshExecutionContext context) {
         Options options = context.getOptions();
+        if (options.mode != null && options.commandName != null) {
+            String cmd = options.commandName;
+            NshBuiltin builtin = context.builtins().find(cmd);
+            NshFunction function = context.functions().findFunction(cmd);
+            String alias = context.aliases().get(cmd);
+            String path = null;
+            try {
+                path = NEnv.of().which(cmd).orNull();
+            } catch (Exception ex) {
+                // ignore
+            }
+            String kind = null;
+            String value = null;
+            if (function != null && function.isEnabled()) {
+                kind = "function";
+            } else if (alias != null) {
+                kind = "alias";
+                value = alias;
+            } else if (builtin != null && builtin.isEnabled()) {
+                kind = "builtin";
+            } else if (path != null) {
+                kind = "file";
+                value = path;
+            }
+            if (kind == null) {
+                throw new NshStatusException(1);
+            }
+            if ("V".equals(options.mode)) {
+                if ("alias".equals(kind)) {
+                    context.out().println(cmd + " is aliased to `" + value + "`");
+                } else if ("file".equals(kind)) {
+                    context.out().println(cmd + " is " + value);
+                } else {
+                    context.out().println(cmd + " is a shell " + kind);
+                }
+            } else {
+                context.out().println(value == null ? cmd : value);
+            }
+            return;
+        }
         if (options.commandName != null) {
             context.getShell().executePreparedCommand(options.args.toArray(new String[0]),
                     false, false, true, true, context.getShellContext());
@@ -86,6 +136,7 @@ public class CommandCommand extends NshBuiltinDefault {
     private static class Options {
 
         boolean p;
+        String mode;
         String commandName;
         List<String> args = new ArrayList<>();
     }

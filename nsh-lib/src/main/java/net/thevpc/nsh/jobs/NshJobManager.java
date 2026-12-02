@@ -23,6 +23,8 @@ public interface NshJobManager {
 
     int waitAll();
 
+    int waitAny();
+
     int waitFor(NshJob... jobs);
 
     boolean disown(NshJob job);

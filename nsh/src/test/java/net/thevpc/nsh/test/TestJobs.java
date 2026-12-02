@@ -77,4 +77,10 @@ public class TestJobs {
         Result r = run("/bin/sleep 0.1 & fg; echo $?");
         Assertions.assertEquals("0\n", r.out);
     }
+
+    @Test
+    public void testWaitAny() {
+        Result r = run("/bin/sleep 0.1 & /bin/sleep 5 & wait -n");
+        Assertions.assertTrue(r.elapsed < 3000, "wait -n did not return after the first job: " + r.elapsed);
+    }
 }

@@ -36,7 +36,12 @@ public class WaitCommand extends NshBuiltinDefault {
     protected boolean nextNonOption(NArg arg, NCmdLine cmdLine, NshExecutionContext context) {
         Options options = context.getOptions();
         while (cmdLine.hasNext()) {
-            options.jobs.add(cmdLine.next().get().image());
+            String s = cmdLine.next().get().image();
+            if ("-n".equals(s)) {
+                options.any = true;
+            } else {
+                options.jobs.add(s);
+            }
         }
         return true;
     }
@@ -45,7 +50,9 @@ public class WaitCommand extends NshBuiltinDefault {
     protected void main(NCmdLine cmdLine, NshExecutionContext context) {
         Options options = context.getOptions();
         int code;
-        if (options.jobs.isEmpty()) {
+        if (options.any) {
+            code = context.getShell().getJobManager().waitAny();
+        } else if (options.jobs.isEmpty()) {
             code = context.getShell().getJobManager().waitAll();
         } else {
             code = 0;
@@ -65,6 +72,7 @@ public class WaitCommand extends NshBuiltinDefault {
     }
 
     private static class Options {
+        boolean any;
         List<String> jobs = new ArrayList<>();
     }
 }

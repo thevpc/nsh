@@ -113,6 +113,23 @@ public class DefaultNshJobManager implements NshJobManager {
     }
 
     @Override
+    public int waitAny() {
+        while (true) {
+            for (NshJob job : getAll()) {
+                if (job.isDone()) {
+                    return job.getExitCode();
+                }
+            }
+            try {
+                Thread.sleep(20);
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+                return 130;
+            }
+        }
+    }
+
+    @Override
     public int waitFor(NshJob... jobsToWait) {
         int code = 0;
         if (jobsToWait != null) {

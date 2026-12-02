@@ -51,14 +51,16 @@
 
 ### Scripting builtins and options
 
-- `read [-r] [name...]`, `shift [n]`, `eval ...`, `exec ...`.
+- `read [-r] [-n N] [-N N] [-d delim] [-p prompt] [-a array] [name...]`
+- `shift [n]`, `eval ...`, `exec ...`
 - `set -- args...`, `set -e/+e`, `set -u/+u`, `set -x/+x`,
-  `set -o pipefail/+o pipefail`.
-- `trap ... EXIT` (other signal names are stored but not delivered).
-- `getopts optstring name [args...]`.
+  `set -o pipefail/nullglob/failglob/dotglob`
+- `trap ... EXIT/ERR/DEBUG/RETURN` (OS signals are stored but not delivered)
+- `getopts optstring name [args...]`
 - `printf`, `export`, `declare`, `typeset`, `readonly`, `let`,
-  `mapfile`/`readarray`, `kill -l`
+  `mapfile`/`readarray`, `kill -l`, `type -a/-t/-p`, `command -v/-V`
 - `exit` with no argument now uses the last command status
+- `wait -n`
 - Arithmetic expansion `$(( ... ))` for integers, `+ - * / %`,
   comparisons, `&&`, `||`, `!`, parentheses, bitwise/shift operators,
   assignments, `++`/`--`, ternary, and variable names.
@@ -72,6 +74,9 @@
 - `${x:offset:length}`, `${!var}`
 - `${a[@]}`, `${a[*]}`, `${#a[@]}`, quoted `"${a[@]}"`, slices
 - `a=(...)`, `a+=(...)`, `a[n]=v`, `unset 'a[n]'`
+- associative arrays: `declare -A m`, `m[key]=v`, `${m[key]}`,
+  `${!m[@]}`, `${#m[@]}`, `unset 'm[key]'`
+- `${!prefix*}` variable-prefix expansion
 
 ### Expressions and quoting
 

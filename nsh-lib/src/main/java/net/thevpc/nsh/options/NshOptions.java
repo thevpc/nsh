@@ -29,6 +29,9 @@ public class NshOptions implements Cloneable {
     public boolean errExit = false;
     public boolean pipefail = false;
     public boolean nounset = false;
+    public boolean nullglob = false;
+    public boolean failglob = false;
+    public boolean dotglob = false;
     public boolean restricted = false;
     public boolean interactive = false;
     public boolean effectiveInteractive = false;
@@ -341,6 +344,33 @@ public class NshOptions implements Cloneable {
 
     public NshOptions setNounset(boolean nounset) {
         this.nounset = nounset;
+        return this;
+    }
+
+    public boolean isNullglob() {
+        return nullglob;
+    }
+
+    public NshOptions setNullglob(boolean nullglob) {
+        this.nullglob = nullglob;
+        return this;
+    }
+
+    public boolean isFailglob() {
+        return failglob;
+    }
+
+    public NshOptions setFailglob(boolean failglob) {
+        this.failglob = failglob;
+        return this;
+    }
+
+    public boolean isDotglob() {
+        return dotglob;
+    }
+
+    public NshOptions setDotglob(boolean dotglob) {
+        this.dotglob = dotglob;
         return this;
     }
     public boolean isNsh() {

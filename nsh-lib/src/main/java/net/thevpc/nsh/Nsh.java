@@ -106,6 +106,11 @@ public class Nsh {
     private final NshHistory history;
     private final NshJobManager jobManager = new DefaultNshJobManager();
     private final Map<String, String> traps = new LinkedHashMap<>();
+    private final ThreadLocal<Boolean> trapRunning = ThreadLocal.withInitial(() -> false);
+    private final ThreadLocal<Integer> evalDepth = ThreadLocal.withInitial(() -> 0);
+    private final ThreadLocal<Boolean> runningProcessSubstitutions = ThreadLocal.withInitial(() -> false);
+    private final List<OutputProcessSubstitution> pendingOutputProcessSubstitutions = new ArrayList<>();
+    private final List<Thread> processSubstitutionThreads = new ArrayList<>();
     private final List<NshVarListener> listeners = new ArrayList<>();
     protected NshContext rootContext;
     private NClock bootStartMillis;
@@ -353,6 +358,126 @@ public class Nsh {
 
     public Map<String, String> getTraps() {
         return traps;
+    }
+
+    public boolean hasTrap(String signal) {
+        String command = traps.get(signal);
+        return command != null && !command.isEmpty();
+    }
+
+    public void registerOutputProcessSubstitution(NshCommandNode command, NPath path, NshContext context) {
+        synchronized (pendingOutputProcessSubstitutions) {
+            pendingOutputProcessSubstitutions.add(new OutputProcessSubstitution(command, path, context));
+        }
+    }
+
+    public void startOutputProcessSubstitution(final NshCommandNode command, final NPath fifo,
+                                               final NshContext context) {
+        Thread thread = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try (InputStream in = fifo.inputStream()) {
+                    NshContext child = createNewContext(context);
+                    child.setIn(in);
+                    evalNode(command, child);
+                } catch (Exception ex) {
+                    // a process substitution consumer failure must not break the shell
+                } finally {
+                    try {
+                        fifo.delete();
+                    } catch (Exception ex) {
+                        // ignore
+                    }
+                }
+            }
+        }, "nsh-psub-out");
+        thread.setDaemon(true);
+        synchronized (processSubstitutionThreads) {
+            processSubstitutionThreads.add(thread);
+        }
+        thread.start();
+    }
+
+    public void joinProcessSubstitutions() {
+        List<Thread> threads;
+        synchronized (processSubstitutionThreads) {
+            if (processSubstitutionThreads.isEmpty()) {
+                return;
+            }
+            threads = new ArrayList<>(processSubstitutionThreads);
+            processSubstitutionThreads.clear();
+        }
+        for (Thread thread : threads) {
+            try {
+                thread.join(30000);
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+        }
+    }
+
+    public void runPendingProcessSubstitutions() {
+        if (Boolean.TRUE.equals(runningProcessSubstitutions.get())) {
+            return;
+        }
+        runningProcessSubstitutions.set(true);
+        try {
+            List<OutputProcessSubstitution> pending;
+            synchronized (pendingOutputProcessSubstitutions) {
+                if (pendingOutputProcessSubstitutions.isEmpty()) {
+                    return;
+                }
+                pending = new ArrayList<>(pendingOutputProcessSubstitutions);
+                pendingOutputProcessSubstitutions.clear();
+            }
+            for (OutputProcessSubstitution item : pending) {
+                NshContext child = createNewContext(item.context);
+                try {
+                    child.setIn(item.path.inputStream());
+                    evalNode(item.command, child);
+                } catch (Exception ex) {
+                    // a process substitution consumer failure must not break the shell
+                } finally {
+                    try {
+                        item.path.delete();
+                    } catch (Exception ex) {
+                        // ignore
+                    }
+                }
+            }
+        } finally {
+            runningProcessSubstitutions.set(false);
+        }
+    }
+
+    private static class OutputProcessSubstitution {
+        final NshCommandNode command;
+        final NPath path;
+        final NshContext context;
+
+        OutputProcessSubstitution(NshCommandNode command, NPath path, NshContext context) {
+            this.command = command;
+            this.path = path;
+            this.context = context;
+        }
+    }
+
+    public void runTrap(String signal, NshContext context) {        if (Boolean.TRUE.equals(trapRunning.get())) {
+            return;
+        }
+        String command = traps.get(signal);
+        if (command == null || command.isEmpty()) {
+            return;
+        }
+        trapRunning.set(true);
+        try {
+            executeScript(command, context);
+        } catch (Throwable ex) {
+            // a trap must not break the shell
+        } finally {
+            trapRunning.set(false);
+        }
     }
 
     public void runExitTraps(NshContext context) {
@@ -998,9 +1123,29 @@ public class Nsh {
     }
 
     public int evalNode(NshCommandNode node, NshContext context) {
+        int depth = evalDepth.get();
+        evalDepth.set(depth + 1);
+        try {
+            return evalNode0(node, context);
+        } finally {
+            evalDepth.set(depth);
+            if (depth == 0) {
+                runPendingProcessSubstitutions();
+                joinProcessSubstitutions();
+            }
+        }
+    }
+
+    private int evalNode0(NshCommandNode node, NshContext context) {
+        if (hasTrap("DEBUG")) {
+            runTrap("DEBUG", context);
+        }
         try {
             int r = node.eval(context);
             onResult(r, context);
+            if (r != 0 && hasTrap("ERR")) {
+                runTrap("ERR", context);
+            }
             return r;
         } catch (NshUniformException th) {
             if (th.isQuit()) {
@@ -1029,7 +1174,11 @@ public class Nsh {
             }
             onResult(th, context);
             context.err().println(NMsg.ofC("error: %s", th));
-            return getErrorHandler().errorToCode(th);
+            int code = getErrorHandler().errorToCode(th);
+            if (code != 0 && hasTrap("ERR")) {
+                runTrap("ERR", context);
+            }
+            return code;
         }
     }
 

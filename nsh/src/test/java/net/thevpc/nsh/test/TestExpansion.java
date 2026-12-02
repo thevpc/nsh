@@ -119,4 +119,12 @@ public class TestExpansion {
     public void testVariablePrefixExpansion() {
         assertOut("foo1 foo2\n", "foo1=1; foo2=2; echo ${!foo*}");
     }
+
+    @Test
+    public void testOutputProcessSubstitution() {
+        net.thevpc.nuts.io.NPath out = net.thevpc.nuts.io.NPath.ofTempFolder().resolve("psub-out.txt");
+        Result r = run("echo hello > >(cat > " + out + ")");
+        Assertions.assertEquals("", r.out, r.err);
+        Assertions.assertEquals("hello\n", net.thevpc.nuts.io.NPath.of(out.toString()).readString());
+    }
 }

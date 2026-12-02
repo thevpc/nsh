@@ -40,6 +40,7 @@ public class ScriptNshFunction implements NshFunction {
         } catch (NshReturnException e) {
             return e.exitCode();
         } finally {
+            context.nsh().runTrap("RETURN", functionContext);
             NshFunctionFrame.pop(functionContext);
         }
     }

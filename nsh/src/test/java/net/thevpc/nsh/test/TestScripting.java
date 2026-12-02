@@ -184,4 +184,43 @@ public class TestScripting {
         Result r = run("kill -l");
         Assertions.assertTrue(r.out.contains("TERM"), r.out);
     }
+
+    @Test
+    public void testTypeAndCommandFlags() {
+        assertOut("builtin\n", "type -t echo");
+        assertOut("function\n", "f() { true; }; type -t f");
+        Result p = run("type -p ls");
+        Assertions.assertFalse(p.out.trim().isEmpty(), p.out);
+        assertOut("echo\n", "command -v echo");
+        Result v = run("command -V echo");
+        Assertions.assertTrue(v.out.contains("builtin"), v.out);
+    }
+
+    @Test
+    public void testReadOptions() {
+        NPath file = NPath.ofTempFolder().resolve("readopts.txt");
+        NPath.of(file.toString()).writeString("abcdef\n");
+        assertOut("ab\n", "read -n 2 x < " + file + "; echo $x");
+        NPath.of(file.toString()).writeString("one:two\n");
+        assertOut("one\n", "read -d : x < " + file + "; echo $x");
+        NPath.of(file.toString()).writeString("a b c\n");
+        assertOut("a 3\n", "read -a arr < " + file + "; echo ${arr[0]} ${#arr[@]}");
+    }
+
+    @Test
+    public void testGlobOptions() {
+        Result nullglob = run("set -o nullglob; echo x*.definitely-missing; echo after");
+        Assertions.assertFalse(nullglob.out.contains("x*.definitely-missing"), nullglob.out);
+        Result failglob = run("set -o failglob; echo x*.definitely-missing; echo after");
+        Assertions.assertFalse(failglob.out.contains("x*.definitely-missing"), failglob.out);
+    }
+
+    @Test
+    public void testErrAndReturnTraps() {
+        Result err = run("trap 'echo err' ERR; false; echo after");
+        Assertions.assertTrue(err.out.contains("err"), err.out);
+        Assertions.assertTrue(err.out.contains("after"), err.out);
+        Result ret = run("trap 'echo ret' RETURN; f() { true; }; f");
+        Assertions.assertTrue(ret.out.contains("ret"), ret.out);
+    }
 }

@@ -3032,6 +3032,12 @@ public class Yaccer {
                 if (r.length > 0) {
                     return r;
                 }
+                if (context.nsh().getOptions().isFailglob()) {
+                    throw new NshException(NMsg.ofC("no match: %s", value), 1);
+                }
+                if (context.nsh().getOptions().isNullglob()) {
+                    return new String[0];
+                }
             }
             return new String[]{sb2.toString()};
         }

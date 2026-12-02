@@ -11,37 +11,36 @@ The core of milestones 0-5 is implemented and covered by tests:
   left-to-right redirection order, `exec 3>file`
 - `read`, `shift`, `eval`, `exec`, `getopts`, `trap ... EXIT`,
   `set -e/-u/-x/-o pipefail`, integer `$(( ))` with variable resolution
-- indexed arrays: `a=(one two)`, `a[1]=x`, `a+=(...)`,
-  `unset 'a[n]'`, `${a[0]}`, `${a[@]}`, `${a[@]:1:2}`, `${#a[@]}`,
-  quoted multi-word `"${a[@]}"`
-- `[[ ... ]]` with `==`, `!=`, `=~` + `BASH_REMATCH`, string ordering,
-  unary file tests, `-nt/-ot/-ef`, `-o`, numeric tests, `&&`, `||`, `!`
-- `case` fallthrough `;&` and continue matching `;;&`
-- `printf`, `export`, `declare`, `typeset`, `readonly`, `let`
-- parameter expansion operators: `${x:-...}`, `${x:=...}`, `${x:+...}`,
-  `${x:?...}`, `${x#pat}`, `${x##pat}`, `${x%pat}`, `${x%%pat}`,
-  `${x/pat/rep}`, `${x//pat/rep}`, `${x:offset:length}`, `${!var}`
+- indexed and associative arrays, array slices, append, element unset,
+  quoted `"${a[@]}"`
+- parameter expansion including `${!var}`, `${!prefix*}`, defaults,
+  trimming, replacement, substring
+- `printf`, `export`, `declare`, `typeset`, `readonly`, `let`,
+  `mapfile`/`readarray`, `type -a/-t/-p`, `command -v/-V`, `kill -l`
 - ANSI-C quoting `$'...'`, locale quoting `$"..."`
 - input process substitution `<(cmd)`
 - arithmetic `++`, `--`, bitwise/shift operators, assignment expressions,
-  ternary, `(( ... ))`, and `let`
+  ternary, `(( ... ))`, `let`
+
+- `read` options: `-r`, `-n`, `-N`, `-d`, `-p`, `-a`, `-s`, `-u`
+- `wait -n`
+- glob options: `nullglob`, `failglob`, `dotglob`
+- shell-level traps: `EXIT`, `ERR`, `DEBUG`, `RETURN`
 
 Deliberately still limited:
 
 - the old unused `readNode*`/`readCommand*` grammar is still present
-- `trap` stores non-EXIT signals but the JVM does not deliver them
+- OS signals are not delivered to traps; only shell-level `EXIT/ERR/DEBUG/RETURN`
 - `bg` cannot resume a stopped process (there is no OS stop/continue)
 - `exec` cannot replace the JVM; it runs the command and exits the shell
-- associative arrays and `${!prefix*}` are not implemented
 - output process substitution `>(cmd)` is not implemented
 - `[[ ]]` does not implement every Bash regex/quoting corner case,
   and `-a`/`-o` combined-expression forms are limited
 - `set -e`/`set -u` semantics are simplified
 - job control has no process groups, Ctrl-C propagation, prompt notifications,
-  `wait -n`, or real stop/continue
-- glob options such as `extglob`, `globstar`, `nullglob`, `failglob`
-- `read` options beyond `-r`/basic names, `getopts` edge cases,
-  `type -a/-t/-p`, `command -v/-V`
+  or real stop/continue
+- glob options `extglob` and `globstar` are not implemented
+- `getopts` edge cases (leading colon, `OPTERR`) are limited
 
 This document tracks the remaining shell-language work after the pipeline and
 redirection fixes. The target is a useful Bash/POSIX-compatible subset while

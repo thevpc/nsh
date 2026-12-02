@@ -117,6 +117,15 @@ public class SetCommand extends NshBuiltinDefault {
             case "u":
                 options.nounset = enable;
                 break;
+            case "nullglob":
+                options.nullglob = enable;
+                break;
+            case "failglob":
+                options.failglob = enable;
+                break;
+            case "dotglob":
+                options.dotglob = enable;
+                break;
             case "xtrace":
             case "x":
                 options.xtrace = enable;
@@ -138,11 +147,22 @@ public class SetCommand extends NshBuiltinDefault {
         if (options.pipefail != null) {
             context.getShell().getOptions().setPipefail(options.pipefail);
         }
+        if (options.nullglob != null) {
+            context.getShell().getOptions().setNullglob(options.nullglob);
+        }
+        if (options.failglob != null) {
+            context.getShell().getOptions().setFailglob(options.failglob);
+        }
+        if (options.dotglob != null) {
+            context.getShell().getOptions().setDotglob(options.dotglob);
+        }
         if (options.xtrace != null) {
             context.getShell().getOptions().setXtrace(options.xtrace);
         }
         if (options.vars.isEmpty() && options.errExit == null && options.nounset == null
-                && options.pipefail == null && options.xtrace == null && !options.positionalOnly) {
+                && options.pipefail == null && options.xtrace == null
+                && options.nullglob == null && options.failglob == null && options.dotglob == null
+                && !options.positionalOnly) {
             List<String> results = new ArrayList<>();
             for (Map.Entry<Object, Object> entry : context.vars().getAll().entrySet()) {
                 results.add(entry.getKey() + "=" + entry.getValue());
@@ -165,6 +185,9 @@ public class SetCommand extends NshBuiltinDefault {
         Boolean nounset;
         Boolean pipefail;
         Boolean xtrace;
+        Boolean nullglob;
+        Boolean failglob;
+        Boolean dotglob;
         boolean positionalOnly;
     }
     @Override
