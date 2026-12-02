@@ -173,6 +173,22 @@ public class TestScripting {
     }
 
     @Test
+    public void testNounsetExitsNonInteractiveShell() {
+        Nsh c = new Nsh(new NshConfig()
+                .setIncludeDefaultBuiltins(true).setIncludeExternalExecutor(true)
+                .setArgs());
+        NshContext ctx = c.getRootContext();
+        ctx.getSession().terminal(NTerminal.ofMem());
+        try {
+            c.executeScript("set -u; echo $NOPE; echo after", ctx);
+            Assertions.fail("nounset should terminate the shell");
+        } catch (NshQuitException e) {
+            Assertions.assertEquals(1, e.exitCode());
+        }
+        Assertions.assertEquals("", ctx.getSession().out().toString());
+    }
+
+    @Test
     public void testMapfile() {
         NPath file = NPath.ofTempFolder().resolve("mapfile.txt");
         NPath.of(file.toString()).writeString("a\nb\n");
@@ -222,5 +238,32 @@ public class TestScripting {
         Assertions.assertTrue(err.out.contains("after"), err.out);
         Result ret = run("trap 'echo ret' RETURN; f() { true; }; f");
         Assertions.assertTrue(ret.out.contains("ret"), ret.out);
+    }
+
+    @Test
+    public void testExtglobAndBracketPatterns() {
+        assertOut("match\n", "set -o extglob; case foo in @(foo|bar)) echo match;; *) echo no;; esac");
+        assertOut("0\n", "set -o extglob; [[ foo == @(foo|bar) ]]; echo $?");
+        assertOut("0\n", "[[ foo == f* ]]; echo $?");
+        assertOut("1\n", "[[ foo == b* ]]; echo $?");
+        assertOut("0\n", "set -o extglob; [[ ab == @(a|b)+(b) ]]; echo $?");
+        assertOut("0\n", "set -o extglob; [[ foo == !(bar) ]]; echo $?");
+    }
+
+    @Test
+    public void testBracketQuotingAndLogicalOperators() {
+        assertOut("1\n", "[[ \"a\" == \"a*\" ]]; echo $?");
+        assertOut("0\n", "[[ \"a*\" == \"a*\" ]]; echo $?");
+        assertOut("1\n", "[[ \"abc\" =~ \"a.c\" ]]; echo $?");
+        assertOut("0\n", "[[ \"a.c\" =~ \"a.c\" ]]; echo $?");
+        assertOut("0\n", "[[ a == a -a b == b ]]; echo $?");
+        assertOut("0\n", "[[ a == x -o b == b ]]; echo $?");
+        assertOut("0\n", "[[ -e /etc/passwd ]]; echo $?");
+    }
+
+    @Test
+    public void testGetoptsEdges() {
+        assertOut("? x\n", "set -- -x; getopts \":a\" o; echo \"$o $OPTARG\"");
+        assertOut(": b\n", "set -- -b; getopts \":b:\" o; echo \"$o $OPTARG\"");
     }
 }

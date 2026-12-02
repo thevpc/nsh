@@ -371,20 +371,44 @@ public class Nsh {
         }
     }
 
-    public void startOutputProcessSubstitution(final NshCommandNode command, final NPath fifo,
-                                               final NshContext context) {
+    public OutputProcessSubstitution takeOutputProcessSubstitution(String path) {
+        if (path == null) {
+            return null;
+        }
+        synchronized (pendingOutputProcessSubstitutions) {
+            for (int i = 0; i < pendingOutputProcessSubstitutions.size(); i++) {
+                OutputProcessSubstitution item = pendingOutputProcessSubstitutions.get(i);
+                if (path.equals(item.path.toString()) || path.equals(item.path.toAbsolute().toString())) {
+                    pendingOutputProcessSubstitutions.remove(i);
+                    return item;
+                }
+            }
+        }
+        return null;
+    }
+
+    public Thread startProcessSubstitutionConsumer(final OutputProcessSubstitution item,
+                                                   final InputStream consumerInput) {
         Thread thread = new Thread(new Runnable() {
             @Override
             public void run() {
-                try (InputStream in = fifo.inputStream()) {
-                    NshContext child = createNewContext(context);
-                    child.setIn(in);
-                    evalNode(command, child);
+                try {
+                    NshContext child = createNewContext(item.context);
+                    child.setIn(consumerInput);
+                    evalNode(item.command, child);
                 } catch (Exception ex) {
                     // a process substitution consumer failure must not break the shell
                 } finally {
+                    synchronized (processSubstitutionThreads) {
+                        processSubstitutionThreads.remove(Thread.currentThread());
+                    }
                     try {
-                        fifo.delete();
+                        consumerInput.close();
+                    } catch (Exception ex) {
+                        // ignore
+                    }
+                    try {
+                        item.path.delete();
                     } catch (Exception ex) {
                         // ignore
                     }
@@ -396,6 +420,7 @@ public class Nsh {
             processSubstitutionThreads.add(thread);
         }
         thread.start();
+        return thread;
     }
 
     public void joinProcessSubstitutions() {
@@ -408,6 +433,9 @@ public class Nsh {
             processSubstitutionThreads.clear();
         }
         for (Thread thread : threads) {
+            if (thread == Thread.currentThread()) {
+                continue;
+            }
             try {
                 thread.join(30000);
             } catch (InterruptedException ex) {
@@ -433,8 +461,8 @@ public class Nsh {
             }
             for (OutputProcessSubstitution item : pending) {
                 NshContext child = createNewContext(item.context);
-                try {
-                    child.setIn(item.path.inputStream());
+                try (InputStream in = item.path.inputStream()) {
+                    child.setIn(in);
                     evalNode(item.command, child);
                 } catch (Exception ex) {
                     // a process substitution consumer failure must not break the shell
@@ -451,7 +479,7 @@ public class Nsh {
         }
     }
 
-    private static class OutputProcessSubstitution {
+    public static class OutputProcessSubstitution {
         final NshCommandNode command;
         final NPath path;
         final NshContext context;
@@ -460,6 +488,18 @@ public class Nsh {
             this.command = command;
             this.path = path;
             this.context = context;
+        }
+
+        public NshCommandNode getCommand() {
+            return command;
+        }
+
+        public NPath getPath() {
+            return path;
+        }
+
+        public NshContext getContext() {
+            return context;
         }
     }
 

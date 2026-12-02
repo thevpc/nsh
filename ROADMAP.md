@@ -18,29 +18,38 @@ The core of milestones 0-5 is implemented and covered by tests:
 - `printf`, `export`, `declare`, `typeset`, `readonly`, `let`,
   `mapfile`/`readarray`, `type -a/-t/-p`, `command -v/-V`, `kill -l`
 - ANSI-C quoting `$'...'`, locale quoting `$"..."`
-- input process substitution `<(cmd)`
+- input process substitution `<(cmd)` and output process substitution `>(cmd)`
+  (redirection targets stream concurrently through an in-memory pipe;
+  plain-argument uses a temp file and runs the consumer afterward)
+- recursive `**` pathname expansion with `set -o globstar`
 - arithmetic `++`, `--`, bitwise/shift operators, assignment expressions,
   ternary, `(( ... ))`, `let`
 
 - `read` options: `-r`, `-n`, `-N`, `-d`, `-p`, `-a`, `-s`, `-u`
 - `wait -n`
-- glob options: `nullglob`, `failglob`, `dotglob`
+- glob options: `nullglob`, `failglob`, `dotglob`, `extglob` for `case` and
+  `[[ ]]` patterns, `globstar` option
 - shell-level traps: `EXIT`, `ERR`, `DEBUG`, `RETURN`
+- `getopts` leading-colon and `OPTERR` handling
 
 Deliberately still limited:
 
-- the old unused `readNode*`/`readCommand*` grammar is still present
 - OS signals are not delivered to traps; only shell-level `EXIT/ERR/DEBUG/RETURN`
 - `bg` cannot resume a stopped process (there is no OS stop/continue)
 - `exec` cannot replace the JVM; it runs the command and exits the shell
-- output process substitution `>(cmd)` is not implemented
-- `[[ ]]` does not implement every Bash regex/quoting corner case,
-  and `-a`/`-o` combined-expression forms are limited
-- `set -e`/`set -u` semantics are simplified
+- output process substitution streams only when used as a redirection target;
+  when passed as a plain argument it uses a temp file and runs the consumer
+  after the producing command
+- `[[ ]]` now covers quoted-pattern literals, the full unary file/test
+  operator set, and `-a`/`-o` logical forms; rare Bash regex/quoting
+  corners may still differ
+- extglob patterns support nested alternation and are usable in `case`,
+  `[[ == ]]`, and globstar expansion
+- `set -e` semantics are still simplified (errExit handling is basic);
+  `set -u` terminates a non-interactive shell
 - job control has no process groups, Ctrl-C propagation, prompt notifications,
   or real stop/continue
-- glob options `extglob` and `globstar` are not implemented
-- `getopts` edge cases (leading colon, `OPTERR`) are limited
+- remaining Bash regex/quoting corners in `[[ ]]`
 
 This document tracks the remaining shell-language work after the pipeline and
 redirection fixes. The target is a useful Bash/POSIX-compatible subset while

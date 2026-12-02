@@ -6,6 +6,7 @@ import net.thevpc.nuts.io.NPath;
 import net.thevpc.nsh.err.NshBreakException;
 import net.thevpc.nsh.err.NshContinueException;
 import net.thevpc.nsh.err.NshException;
+import net.thevpc.nsh.err.NshQuitException;
 import net.thevpc.nsh.err.NshUniformException;
 import net.thevpc.nsh.eval.NshContext;
 import net.thevpc.nsh.parser.nodes.NshArgumentNode;
@@ -524,25 +525,47 @@ public class Yaccer {
 
     private List<String> readCasePatterns() {
         StringBuilder sb = new StringBuilder();
+        int depth = 0;
         while (true) {
             Token t = getLexer().peekToken();
             if (t == null) {
                 throw new IllegalArgumentException("unterminated case pattern");
             }
-            if (")".equals(t.type)) {
+            if (")".equals(t.type) && depth == 0) {
                 break;
             }
             getLexer().nextToken();
             if (t.isWhite() || t.isNewline()) {
                 continue;
             }
+            if ("(".equals(t.type)) {
+                depth++;
+            } else if (")".equals(t.type)) {
+                depth--;
+            }
             sb.append(t.getImage());
         }
         List<String> patterns = new ArrayList<>();
-        for (String s : sb.toString().split("\\|", -1)) {
-            if (!s.isEmpty()) {
-                patterns.add(s);
+        int paren = 0;
+        StringBuilder current = new StringBuilder();
+        for (char c : sb.toString().toCharArray()) {
+            if (c == '(') {
+                paren++;
+                current.append(c);
+            } else if (c == ')') {
+                paren--;
+                current.append(c);
+            } else if (c == '|' && paren == 0) {
+                if (current.length() > 0) {
+                    patterns.add(current.toString());
+                    current.setLength(0);
+                }
+            } else {
+                current.append(c);
             }
+        }
+        if (current.length() > 0) {
+            patterns.add(current.toString());
         }
         if (patterns.isEmpty()) {
             throw new IllegalArgumentException("empty case pattern");
@@ -811,137 +834,13 @@ public class Yaccer {
         if (sep == null) {
             sep = new Token("NEWLINE", "\n", "\n");
         }
-        switch (sep.type) {
-            case ";":
-            case "NEWLINE": {
-                SequenceCommand s = new SequenceCommand(sep);
-                s.add(a);
-                s.add(b);
-                return s;
-            }
-        }
-        return new BinOpCommand(a, sep, b);
+        SequenceCommand s = new SequenceCommand(sep);
+        s.add(a);
+        s.add(b);
+        return s;
     }
-
-    public NshNode readNodeL1() {
-        NshNode a = readNodeL0();
-        if (a == null) {
-            return a;
-        }
-        Token u = getLexer().peekToken();
-        if (u == null) {
-            return a;
-        }
-        switch (u.type) {
-            case "&&":
-            case "&": {
-                Token op = getLexer().nextToken();
-                NshNode b = readNodeL0();
-                if (b == null) {
-                    return new UnOpSuffix(a, op);
-                }
-                return new BinOp(a, op, b);
-            }
-        }
-        return a;
-    }
-
-    public NshNode readNodeL2() {
-        NshNode a = readNodeL1();
-        if (a == null) {
-            return a;
-        }
-        Token u = getLexer().peekToken();
-        if (u == null) {
-            return a;
-        }
-        switch (u.type) {
-            case "||":
-            case "|": {
-                Token op = getLexer().nextToken();
-                NshNode b = readNodeL1();
-                if (b == null) {
-                    return new UnOpSuffix(a, op);
-                }
-                return new BinOp(a, op, b);
-            }
-        }
-        return a;
-    }
-
-    public NshNode readNodeL3() {
-        NshNode a = readNodeL1();
-        if (a == null) {
-            return a;
-        }
-        Token u = getLexer().peekToken();
-        if (u == null) {
-            return a;
-        }
-        switch (u.type) {
-            case ";": {
-                Token op = getLexer().nextToken();
-                NshNode b = readNodeL1();
-                if (b == null) {
-                    return new UnOpSuffix(a, op);
-                }
-                return new BinOp(a, op, b);
-            }
-        }
-        return a;
-    }
-
-    public NshNode readNodeL4() {
-        NshNode a = readNodeL3();
-        if (a == null) {
-            return a;
-        }
-        Token u = getLexer().peekToken();
-        if (u == null) {
-            return a;
-        }
-        switch (u.type) {
-            case ">":
-            case "&>":
-            case "<":
-            case "&<": {
-                Token op = getLexer().nextToken();
-                NshNode b = readNodeL3();
-                if (b == null) {
-                    return new UnOpSuffix(a, op);
-                }
-                return new BinOp(a, op, b);
-            }
-        }
-        return a;
-    }
-
-    public NshNode readNodeL5() {
-        NshNode a = readNodeL4();
-        if (a == null) {
-            return null;
-        }
-
-        Token u = getLexer().peekToken();
-        if (u == null) {
-            return a;
-        }
-        switch (u.type) {
-            case ";": {
-                Token op = getLexer().nextToken();
-                NshNode b = readNodeL4();
-                if (b == null) {
-                    return new UnOpSuffix(a, op);
-                }
-                return new BinOp(a, op, b);
-            }
-        }
-        return a;
-    }
-
 
     public NshNode readNode() {
-//        return readNodeL5();
         return readNodeL0();
     }
 
@@ -1001,114 +900,6 @@ public class Yaccer {
             }
         }
         return new ArithmeticCommandNode(expr.toString());
-    }
-
-    public NshCommandNode readCommandL1() {
-        getLexer().skipWhites();
-        Token t = getLexer().peekToken();
-        if (t == null) {
-            return null;
-        }
-        NshCommandNode line = readScriptLine();
-        if (line == null) {
-            return null;
-        }
-        boolean loop = true;
-        while (loop) {
-            loop = false;
-            t = getLexer().peekToken();
-            if (t != null) {
-                switch (t.type) {
-                    case "<":
-                    case ">":
-                    case "<<":
-                    case ">>":
-                    case "&<":
-                    case "&>":
-                    case "&<<":
-                    case "&>>": {
-                        getLexer().nextToken();
-                        NshCommandNode next = readScriptLine();
-                        if (next == null) {
-                            line = new SuffixOpCommand(line, t);
-                        } else {
-                            line = ofBinOp(t, line, next);
-                            loop = true;
-                        }
-                        break;
-                    }
-                }
-            }
-        }
-        return line;
-    }
-
-    public NshCommandNode readCommandL2() {
-        NshCommandNode line = readCommandL1();
-        if (line == null) {
-            return null;
-        }
-        boolean loop = true;
-        while (loop) {
-            loop = false;
-            Token t = getLexer().peekToken();
-            if (t != null) {
-                switch (t.type) {
-                    case "|": {
-                        getLexer().nextToken();
-                        NshCommandNode next = readCommandL1();
-                        if (next == null) {
-                            line = new SuffixOpCommand(line, t);
-                        } else {
-                            line = ofBinOp(t, line, next);
-                            loop = true;
-                        }
-                    }
-                }
-            }
-        }
-        return line;
-    }
-
-    public NshCommandNode readCommandL3() {
-        NshCommandNode line = readCommandL2();
-        if (line == null) {
-            return null;
-        }
-        boolean loop = true;
-        while (loop) {
-            loop = false;
-            Token t = getLexer().peekToken();
-            if (t != null) {
-                switch (t.type) {
-                    case "&&":
-                    case "||": {
-                        getLexer().nextToken();
-                        NshCommandNode next = readCommandL2();
-                        if (next == null) {
-                            line = new SuffixOpCommand(line, t);
-                        } else {
-                            line = ofBinOp(t, line, next);
-                            loop = true;
-                        }
-                    }
-                }
-            }
-        }
-        return line;
-    }
-
-    private String getArgumentsLineFirstArgToken(NshCommandNode line) {
-        if (line != null) {
-            Argument arg1 = ((ArgumentsLine) line).args.get(0);
-            if (arg1.nodes.size() == 1 && arg1.nodes.get(0) instanceof TokenNode) {
-                Token token = ((TokenNode) arg1.nodes.get(0)).token;
-                if (token.isWord()) {
-                    return token.value.toString();
-                }
-            }
-        }
-        return "";
     }
 
     public ArgumentsLine readScriptLine() {
@@ -1350,7 +1141,7 @@ public class Yaccer {
                             if (sb.length() > 0) {
                                 sb.append(' ');
                             }
-                            sb.append(g.escape(arg));
+                            sb.append(arg);
                         }
                         return sb.toString();
                     }
@@ -1368,10 +1159,11 @@ public class Yaccer {
                     }
                     default: {
                         if (context.nsh().getOptions().isNounset() && context.vars().findVar(s) == null) {
-                            throw new NshException(NMsg.ofC("%s: unbound variable", s), 1);
+                            context.err().println(NMsg.ofC("%s: unbound variable", s));
+                            throw new NshQuitException(1);
                         }
                         String y = context.vars().get(s, "");
-                        return g.escape(y);
+                        return y;
                     }
                 }
             }
@@ -1411,7 +1203,18 @@ public class Yaccer {
                 return NGlob.of().escape(temp.toString());
             }
             case ">(": {
-                throw new NshException(NMsg.ofP("output process substitution is not supported yet"), 1);
+                List<Token> subTokens = new ArrayList<>((Collection<? extends Token>) token.value);
+                if (subTokens.isEmpty()) {
+                    return "";
+                }
+                Yaccer yy2 = new Yaccer(new PreloadedLexer(subTokens));
+                NshCommandNode subCommand = yy2.readScript();
+                if (subCommand == null) {
+                    return "";
+                }
+                net.thevpc.nuts.io.NPath temp = net.thevpc.nuts.io.NPath.ofTempFile();
+                context.nsh().registerOutputProcessSubstitution(subCommand, temp, context);
+                return NGlob.of().escape(temp.toString());
             }
             case "`":
             case "$(": {
@@ -1471,6 +1274,238 @@ public class Yaccer {
                 },
                 (name, value) -> context.vars().set(name, String.valueOf(value))
         );
+    }
+
+    private static String[] globstarExpand(String value, NshContext context) {
+        String absPattern = value;
+        if (!NPath.of(value).isAbsolute()) {
+            absPattern = context.getDirectory();
+            if (!absPattern.endsWith("/")) {
+                absPattern += "/";
+            }
+            absPattern += value;
+        }
+        absPattern = absPattern.replace('\\', '/');
+        while (absPattern.contains("//")) {
+            absPattern = absPattern.replace("//", "/");
+        }
+        String[] segments = absPattern.split("/", -1);
+        StringBuilder base = new StringBuilder();
+        for (int i = 0; i < segments.length; i++) {
+            String seg = segments[i];
+            if (seg.indexOf('*') >= 0 || seg.indexOf('?') >= 0 || seg.indexOf('[') >= 0
+                    || containsExtglob(seg)) {
+                break;
+            }
+            if (i > 0) {
+                base.append('/');
+            }
+            base.append(seg);
+        }
+        String baseDir = base.length() == 0 ? "/" : base.toString();
+        if (baseDir.isEmpty()) {
+            baseDir = "/";
+        }
+        java.util.regex.Pattern pattern = java.util.regex.Pattern.compile(globstarRegex(absPattern));
+        List<String> result = new ArrayList<>();
+        try {
+            for (NPath p : NPath.of(baseDir).walk().toList()) {
+                String s = p.toString().replace('\\', '/');
+                if (pattern.matcher(s).matches()) {
+                    result.add(s);
+                }
+            }
+        } catch (Exception ex) {
+            return new String[0];
+        }
+        java.util.Collections.sort(result);
+        return result.toArray(new String[0]);
+    }
+
+    private static String globstarRegex(String pattern) {
+        StringBuilder sb = new StringBuilder("^");
+        int i = 0;
+        while (i < pattern.length()) {
+            char c = pattern.charAt(i);
+            if (c == '*') {
+                if (i + 1 < pattern.length() && pattern.charAt(i + 1) == '*') {
+                    i += 2;
+                    if (i < pattern.length() && pattern.charAt(i) == '/') {
+                        sb.append("(?:[^/]+/)*");
+                        i++;
+                    } else {
+                        sb.append(".*");
+                    }
+                } else {
+                    sb.append("[^/]*");
+                    i++;
+                }
+            } else if (c == '?') {
+                sb.append("[^/]");
+                i++;
+            } else if (c == '[') {
+                int end = pattern.indexOf(']', i + 1);
+                if (end < 0) {
+                    sb.append("\\[");
+                    i++;
+                } else {
+                    String cls = pattern.substring(i, end + 1);
+                    if (cls.startsWith("[!")) {
+                        cls = "[^" + cls.substring(2);
+                    }
+                    sb.append(cls);
+                    i = end + 1;
+                }
+            } else if ((c == '@' || c == '+' || c == '?' || c == '*' || c == '!')
+                    && i + 1 < pattern.length() && pattern.charAt(i + 1) == '(') {
+                int end = matchingParen(pattern, i + 2);
+                if (end < 0) {
+                    sb.append(java.util.regex.Pattern.quote(String.valueOf(c)));
+                    i++;
+                } else {
+                    String inner = translateGlobBody(pattern.substring(i + 2, end));
+                    switch (c) {
+                        case '@':
+                            sb.append("(?:").append(inner).append(")");
+                            break;
+                        case '+':
+                            sb.append("(?:").append(inner).append(")+");
+                            break;
+                        case '?':
+                            sb.append("(?:").append(inner).append(")?");
+                            break;
+                        case '*':
+                            sb.append("(?:").append(inner).append(")*");
+                            break;
+                        case '!':
+                            sb.append("(?!(?:").append(inner).append(")$).*");
+                            break;
+                        default:
+                            break;
+                    }
+                    i = end + 1;
+                }
+            } else if (c == '\\' && i + 1 < pattern.length()) {
+                sb.append(java.util.regex.Pattern.quote(String.valueOf(pattern.charAt(i + 1))));
+                i += 2;
+            } else {
+                sb.append(java.util.regex.Pattern.quote(String.valueOf(c)));
+                i++;
+            }
+        }
+        return sb.append('$').toString();
+    }
+
+    private static boolean globMatch(String pattern, String value, NshContext context) {
+        if (pattern.indexOf('\\') >= 0) {
+            return java.util.regex.Pattern.compile(translateGlob(pattern)).matcher(value).matches();
+        }
+        if (!context.nsh().getOptions().isExtglob() || !containsExtglob(pattern)) {
+            return NGlob.of().toPattern(pattern).matcher(value).matches();
+        }
+        return java.util.regex.Pattern.compile(translateGlob(pattern)).matcher(value).matches();
+    }
+
+    private static boolean looksLikeGlob(String s) {
+        return s.indexOf('*') >= 0 || s.indexOf('?') >= 0 || s.indexOf('[') >= 0 || containsExtglob(s);
+    }
+
+    private static boolean containsExtglob(String p) {
+        for (int i = 0; i + 1 < p.length(); i++) {
+            char c = p.charAt(i);
+            if ((c == '@' || c == '+' || c == '?' || c == '*' || c == '!') && p.charAt(i + 1) == '(') {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static String translateGlob(String pattern) {
+        StringBuilder sb = new StringBuilder("(?:");
+        int i = 0;
+        while (i < pattern.length()) {
+            char c = pattern.charAt(i);
+            if (c == '\\' && i + 1 < pattern.length()) {
+                sb.append(java.util.regex.Pattern.quote(String.valueOf(pattern.charAt(i + 1))));
+                i += 2;
+            } else if ((c == '@' || c == '+' || c == '?' || c == '*' || c == '!')
+                    && i + 1 < pattern.length() && pattern.charAt(i + 1) == '(') {
+                int end = matchingParen(pattern, i + 2);
+                if (end < 0) {
+                    sb.append(java.util.regex.Pattern.quote(String.valueOf(c)));
+                    i++;
+                } else {
+                    String inner = translateGlobBody(pattern.substring(i + 2, end));
+                    switch (c) {
+                        case '@':
+                            sb.append("(?:").append(inner).append(")");
+                            break;
+                        case '+':
+                            sb.append("(?:").append(inner).append(")+");
+                            break;
+                        case '?':
+                            sb.append("(?:").append(inner).append(")?");
+                            break;
+                        case '*':
+                            sb.append("(?:").append(inner).append(")*");
+                            break;
+                        case '!':
+                            sb.append("(?!(?:").append(inner).append(")$).*");
+                            break;
+                        default:
+                            break;
+                    }
+                    i = end + 1;
+                }
+            } else if (c == '*') {
+                sb.append(".*");
+                i++;
+            } else if (c == '?') {
+                sb.append('.');
+                i++;
+            } else if (c == '[') {
+                int end = pattern.indexOf(']', i + 1);
+                if (end < 0) {
+                    sb.append("\\[");
+                    i++;
+                } else {
+                    String cls = pattern.substring(i, end + 1);
+                    if (cls.startsWith("[!")) {
+                        cls = "[^" + cls.substring(2);
+                    }
+                    sb.append(cls);
+                    i = end + 1;
+                }
+            } else if (c == '|') {
+                sb.append('|');
+                i++;
+            } else {
+                sb.append(java.util.regex.Pattern.quote(String.valueOf(c)));
+                i++;
+            }
+        }
+        return sb.append(")$").toString();
+    }
+
+    private static String translateGlobBody(String pattern) {
+        String r = translateGlob(pattern);
+        return r.substring(3, r.length() - 2);
+    }
+
+    private static int matchingParen(String s, int from) {
+        int depth = 1;
+        for (int i = from; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c == '(') {
+                depth++;
+            } else if (c == ')') {
+                depth--;
+                if (depth == 0) {
+                    return i;
+                }
+            }
+        }
+        return -1;
     }
 
     private static String escapeGlobOnly(String s) {
@@ -1926,12 +1961,54 @@ public class Yaccer {
                     terms.add("=~");
                     StringBuilder pattern = new StringBuilder();
                     int j = i + 1;
+                    boolean quotedRegex = false;
+                    boolean first = true;
                     while (j < tokens.size()) {
                         Token pt = tokens.get(j);
-                        if ("&&".equals(pt.type) || "||".equals(pt.type)) {
+                        if (isBracketLogicalToken(pt)) {
                             break;
                         }
-                        pattern.append(tokenRawText(pt));
+                        if (first) {
+                            quotedRegex = "'".equals(pt.type) || "\"".equals(pt.type);
+                            first = false;
+                        } else if (!("'".equals(pt.type) || "\"".equals(pt.type))) {
+                            quotedRegex = false;
+                        }
+                        if ("'".equals(pt.type) || "\"".equals(pt.type)) {
+                            pattern.append(evalTokenString(pt, context));
+                        } else {
+                            pattern.append(tokenRawText(pt));
+                        }
+                        j++;
+                    }
+                    if (quotedRegex) {
+                        pattern = new StringBuilder(java.util.regex.Pattern.quote(pattern.toString()));
+                    }
+                    terms.add(pattern.toString());
+                    i = j - 1;
+                } else if ("==".equals(t.type) || "=".equals(t.type) || "!=".equals(t.type)) {
+                    terms.add(t.type);
+                    StringBuilder pattern = new StringBuilder();
+                    int j = i + 1;
+                    int depth = 0;
+                    while (j < tokens.size()) {
+                        Token pt = tokens.get(j);
+                        if (depth == 0 && isBracketLogicalToken(pt)) {
+                            break;
+                        }
+                        if ("(".equals(pt.type)) {
+                            depth++;
+                        } else if (")".equals(pt.type)) {
+                            if (depth == 0) {
+                                break;
+                            }
+                            depth--;
+                        }
+                        if ("'".equals(pt.type) || "\"".equals(pt.type)) {
+                            pattern.append(escapeGlobOnly(evalTokenString(pt, context)));
+                        } else {
+                            pattern.append(tokenRawText(pt));
+                        }
                         j++;
                     }
                     terms.add(pattern.toString());
@@ -1966,6 +2043,16 @@ public class Yaccer {
         }
     }
 
+    private static boolean isBracketLogicalToken(Token t) {
+        if ("&&".equals(t.type) || "||".equals(t.type)) {
+            return true;
+        }
+        if ("-a".equals(t.type) || "-o".equals(t.type)) {
+            return true;
+        }
+        return t.isWord() && ("-a".equals(t.value) || "-o".equals(t.value));
+    }
+
     private static boolean isDoubleBracketOperator(String type) {
         switch (type) {
             case "&&":
@@ -1990,17 +2077,29 @@ public class Yaccer {
             case "-ef":
             case "-n":
             case "-z":
+            case "-b":
+            case "-c":
+            case "-d":
             case "-e":
             case "-f":
-            case "-d":
+            case "-g":
+            case "-G":
+            case "-h":
+            case "-k":
+            case "-L":
+            case "-N":
+            case "-O":
+            case "-p":
             case "-r":
+            case "-s":
+            case "-S":
+            case "-t":
+            case "-u":
             case "-w":
             case "-x":
-            case "-s":
-            case "-L":
-            case "-h":
             case "-v":
             case "-o":
+            case "-a":
                 return true;
             default:
                 return false;
@@ -2019,7 +2118,7 @@ public class Yaccer {
 
         boolean parseOr() {
             boolean v = parseAnd();
-            while (match("||")) {
+            while (match("||") || match("-o")) {
                 boolean r = parseAnd();
                 v = v || r;
             }
@@ -2028,7 +2127,7 @@ public class Yaccer {
 
         boolean parseAnd() {
             boolean v = parseNot();
-            while (match("&&")) {
+            while (match("&&") || match("-a")) {
                 boolean r = parseNot();
                 v = v && r;
             }
@@ -2088,10 +2187,13 @@ public class Yaccer {
         }
 
         private boolean isUnary(String s) {
-            return "-n".equals(s) || "-z".equals(s) || "-e".equals(s) || "-f".equals(s)
-                    || "-d".equals(s) || "-r".equals(s) || "-w".equals(s) || "-x".equals(s)
-                    || "-s".equals(s) || "-L".equals(s) || "-h".equals(s) || "-v".equals(s)
-                    || "-o".equals(s);
+            return "-n".equals(s) || "-z".equals(s) || "-b".equals(s) || "-c".equals(s)
+                    || "-d".equals(s) || "-e".equals(s) || "-f".equals(s) || "-g".equals(s)
+                    || "-G".equals(s) || "-h".equals(s) || "-k".equals(s) || "-L".equals(s)
+                    || "-N".equals(s) || "-O".equals(s) || "-p".equals(s) || "-r".equals(s)
+                    || "-s".equals(s) || "-S".equals(s) || "-t".equals(s) || "-u".equals(s)
+                    || "-w".equals(s) || "-x".equals(s) || "-v".equals(s) || "-o".equals(s)
+                    || "-a".equals(s);
         }
 
         private boolean isBinary(String s) {
@@ -2105,9 +2207,9 @@ public class Yaccer {
             switch (op) {
                 case "==":
                 case "=":
-                    return left.equals(right);
+                    return looksLikeGlob(right) ? globMatch(right, left, context) : left.equals(right);
                 case "!=":
-                    return !left.equals(right);
+                    return looksLikeGlob(right) ? !globMatch(right, left, context) : !left.equals(right);
                 case "=~": {
                     java.util.regex.Matcher m = java.util.regex.Pattern.compile(right).matcher(left);
                     boolean found = m.find();
@@ -2342,7 +2444,7 @@ public class Yaccer {
                 boolean execute = runNext;
                 if (!execute) {
                     for (String pattern : patterns) {
-                        if (NGlob.of().toPattern(pattern).matcher(value).matches()) {
+                        if (globMatch(pattern, value, context)) {
                             execute = true;
                             break;
                         }
@@ -2398,148 +2500,6 @@ public class Yaccer {
                 }
             }
             return i;
-        }
-    }
-
-    public static class BinOpCommand implements NshCommandNode {
-        NshCommandNode left;
-        Token op;
-        NshCommandNode right;
-
-        public BinOpCommand(NshCommandNode left, Token op, NshCommandNode right) {
-            this.left = left;
-            this.op = op;
-            this.right = right;
-        }
-
-        @Override
-        public int eval(final NshContext context) {
-            String cmd = op.isNewline() ? ";" : String.valueOf(op.value);
-            return context.nsh().getEvaluator().evalBinaryOperation(cmd, left, right, context);
-        }
-
-        private List<NshCommandNode> expandCommands(NshCommandNode c) {
-            if (c instanceof BinOpCommand) {
-                BinOpCommand b = (BinOpCommand) c;
-                if (b.op.isSemiColon()) {
-                    List<NshCommandNode> a = new ArrayList<>();
-                    a.addAll(expandCommands(b.left));
-                    a.addAll(expandCommands(b.right));
-                    return a;
-                }
-            }
-            return Arrays.asList(c);
-        }
-
-        @Override
-        public String toString() {
-            if (op.isNewline()) {
-                return
-                        left +
-                                " " + op.value +
-                                right;
-            }
-            if (op.isSemiColon()) {
-                return expandCommands(this).stream().map(Object::toString).collect(Collectors.joining(";"));
-            }
-            return "(" +
-                    left +
-                    " " + op.value +
-                    right +
-                    ')';
-        }
-    }
-
-    public class SuffixOpCommand implements NshCommandNode {
-        NshCommandNode a;
-        Token op;
-
-        public SuffixOpCommand(NshCommandNode a, Token op) {
-            this.a = a;
-            this.op = op;
-        }
-
-        @Override
-        public int eval(NshContext context) {
-            switch (op.type) {
-                case "&": {
-                    return context.nsh().getEvaluator().evalSuffixAndOperation(a, context);
-                }
-            }
-            return context.nsh().getEvaluator().evalSuffixOperation(op.type, a, context);
-        }
-    }
-
-    public class CondBloc {
-        NshCommandNode cond;
-        NshCommandNode block;
-
-        public CondBloc(NshCommandNode cond, NshCommandNode block) {
-            this.cond = cond;
-            this.block = block;
-        }
-
-        public boolean eval(NshContext context) {
-//        System.out.println("+ IF " + conditionNode);
-            boolean trueCond = false;
-            if (cond != null) {
-                try {
-                    context.nsh().evalNode(cond, context);
-                    trueCond = true;
-                } catch (NshUniformException ex) {
-                    if (ex.isQuit()) {
-                        ex.throwQuit();
-                    }
-                    trueCond = false;
-                }
-                if (trueCond) {
-                    if (block != null) {
-                        context.nsh().evalNode(block, context);
-                    }
-                    return true;
-                }
-            }
-            return false;
-        }
-    }
-
-    public class IfCommand implements NshCommandNode {
-        CondBloc _if;
-        NshCommandNode _then;
-        List<CondBloc> _elif = new ArrayList<>();
-        NshCommandNode _else;
-
-        @Override
-        public int eval(NshContext context) {
-//        System.out.println("+ IF " + conditionNode);
-            if (_if.eval(context)) {
-                return 0;
-            }
-            for (CondBloc condBloc : _elif) {
-                if (condBloc.eval(context)) {
-                    return 0;
-                }
-            }
-            if (_else != null) {
-                return context.nsh().evalNode(_else, context);
-            }
-            return 1;
-        }
-
-    }
-
-    public class WhileCommand implements NshCommandNode {
-        CondBloc _while;
-        NshCommandNode _do;
-        NshCommandNode _done;
-
-        @Override
-        public int eval(NshContext context) {
-            while (true) {
-                if (!_while.eval(context)) {
-                    return 0;
-                }
-            }
         }
     }
 
@@ -2687,7 +2647,9 @@ public class Yaccer {
             }
             if (source) {
                 cmds.add(0, "source");
-                return shell.executePreparedCommand(cmds.toArray(new String[0]), true, true, true, context);
+                int code = shell.executePreparedCommand(cmds.toArray(new String[0]), true, true, true, context);
+                shell.runPendingProcessSubstitutions();
+                return code;
             } else {
                 if (cmds.isEmpty() || (cmds.size() == 1 && cmds.get(0).isEmpty())) {
                     if (!usingItems.isEmpty()) {
@@ -2699,7 +2661,9 @@ public class Yaccer {
                         context.vars().set(context.vars());
                         context.vars().set((Map) usingItems);
                     }
-                    return shell.executePreparedCommand(cmds.toArray(new String[0]), true, true, true, context);
+                    int code = shell.executePreparedCommand(cmds.toArray(new String[0]), true, true, true, context);
+                    shell.runPendingProcessSubstitutions();
+                    return code;
                 }
             }
             return 0;
@@ -2988,6 +2952,12 @@ public class Yaccer {
                 sb.append(evalNodeString(node, context));
             }
             String value = sb.toString();
+            boolean quotedOnly = nodes.size() == 1 && nodes.get(0) instanceof TokenNode
+                    && ("\"".equals(((TokenNode) nodes.get(0)).token.type)
+                    || "'".equals(((TokenNode) nodes.get(0)).token.type));
+            if (quotedOnly) {
+                return new String[]{value};
+            }
             if (value.equals("~")) {
                 value = context.getHome();
             } else if (value.startsWith("~/") || value.startsWith("~\\")) {
@@ -3024,11 +2994,16 @@ public class Yaccer {
                 }
             }
             if (applyWildCard) {
-                NPath pp = NPath.of(value);
-                if (!pp.isAbsolute()) {
-                    pp = pp.toAbsolute(context.getDirectory());
+                String[] r;
+                if (context.nsh().getOptions().isGlobstar() && value.contains("**")) {
+                    r = globstarExpand(value, context);
+                } else {
+                    NPath pp = NPath.of(value);
+                    if (!pp.isAbsolute()) {
+                        pp = pp.toAbsolute(context.getDirectory());
+                    }
+                    r = pp.walkGlob().map(NFunction.of(NPath::toString).withDescription(NDescribables.ofDesc("toString"))).toArray(String[]::new);
                 }
-                String[] r = pp.walkGlob().map(NFunction.of(NPath::toString).withDescription(NDescribables.ofDesc("toString"))).toArray(String[]::new);
                 if (r.length > 0) {
                     return r;
                 }

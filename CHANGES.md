@@ -54,7 +54,11 @@
 - `read [-r] [-n N] [-N N] [-d delim] [-p prompt] [-a array] [name...]`
 - `shift [n]`, `eval ...`, `exec ...`
 - `set -- args...`, `set -e/+e`, `set -u/+u`, `set -x/+x`,
-  `set -o pipefail/nullglob/failglob/dotglob`
+  `set -o pipefail/nullglob/failglob/dotglob/extglob/globstar`
+- `set -u` terminates a non-interactive shell on an unbound variable
+- `getopts` now handles leading-colon silent mode and `OPTERR`
+- `extglob` patterns are supported in `case` and `[[ ]]` (`@(...)`,
+  `+(...)`, `?(...)`, `*(...)`, `!(...)`)
 - `trap ... EXIT/ERR/DEBUG/RETURN` (OS signals are stored but not delivered)
 - `getopts optstring name [args...]`
 - `printf`, `export`, `declare`, `typeset`, `readonly`, `let`,
@@ -80,11 +84,15 @@
 
 ### Expressions and quoting
 
-- `[[ ... ]]`: `==`, `!=`, `=~` with `BASH_REMATCH`, string ordering,
-  numeric tests, unary file tests, `-nt/-ot/-ef`, `-o`, `&&`, `||`, `!`
+- `[[ ... ]]`: `==`, `!=`, `=~` with `BASH_REMATCH`, quoted-pattern
+  literal semantics, string ordering, the full unary file/test set,
+  `-nt/-ot/-ef`, `-o`, `-a`/`-o` logical forms, numeric tests, `&&`, `||`, `!`
 - `case` fallthrough `;&` and continue matching `;;&`
 - ANSI-C quoting `$'...'`, locale quoting `$"..."`
-- input process substitution `<(cmd)`
+- input and output process substitution: `<(cmd)` and `>(cmd)`
+  (output streams concurrently through an in-memory pipe when used as a
+  redirection target; plain arguments use a temp file and run afterward)
+- recursive `**` pathname expansion with `set -o globstar`
 
 ## Pipeline and Redirection Fixes
 

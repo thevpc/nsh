@@ -261,7 +261,6 @@ public class DefaultContext extends AbstractContext {
                 ";",
                 ",",
                 ":",
-                "))",
                 "[[",
                 "]]",
                 ")",

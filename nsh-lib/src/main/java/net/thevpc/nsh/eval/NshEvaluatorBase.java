@@ -12,6 +12,7 @@ import net.thevpc.nuts.io.NPathOption;
 import net.thevpc.nsh.err.NshException;
 import net.thevpc.nsh.err.NshQuitException;
 import net.thevpc.nsh.err.NshUniformException;
+import net.thevpc.nsh.Nsh;
 import net.thevpc.nsh.parser.nodes.NshArgumentNode;
 import net.thevpc.nsh.parser.nodes.NshCmdLineNode;
 import net.thevpc.nsh.parser.nodes.NshCommandNode;
@@ -265,6 +266,37 @@ public class NshEvaluatorBase implements NshEvaluator {
         }
         boolean execOnly = isExecOnly(left);
         NshContext leftContext = execOnly ? context : context.nsh().createRedirectContext(context);
+        Nsh.OutputProcessSubstitution processSubstitution = context.nsh().takeOutputProcessSubstitution(target);
+        if (processSubstitution != null && !input) {
+            try {
+                processSubstitution.getPath().delete();
+            } catch (Exception ex) {
+                // ignore
+            }
+            NshPipe pipe = NshPipe.of(64 * 1024);
+            Thread consumer = context.nsh().startProcessSubstitutionConsumer(
+                    processSubstitution,
+                    pipe.inputStream()
+            );
+            PrintStream ps = new PrintStream(pipe.outputStream(), true);
+            setFd(leftContext, fd, ps);
+            if (mergeErr) {
+                setFd(leftContext, 2, ps);
+            }
+            int code;
+            try {
+                code = context.nsh().evalNode(left, leftContext);
+            } finally {
+                ps.flush();
+                ps.close();
+            }
+            try {
+                consumer.join(30000);
+            } catch (InterruptedException ex) {
+                Thread.currentThread().interrupt();
+            }
+            return code;
+        }
         if (input) {
             InputStream in = NPath.of(context.getAbsolutePath(target)).inputStream();
             setFd(leftContext, fd, in);
@@ -287,14 +319,17 @@ public class NshEvaluatorBase implements NshEvaluator {
         if (mergeErr) {
             setFd(leftContext, 2, ps);
         }
+        int code;
         try {
-            return context.nsh().evalNode(left, leftContext);
+            code = context.nsh().evalNode(left, leftContext);
         } finally {
             ps.flush();
             if (!execOnly) {
                 ps.close();
             }
         }
+        context.nsh().runPendingProcessSubstitutions();
+        return code;
     }
 
     private static int parseRedirectFd(String op, int defaultFd) {
@@ -540,7 +575,8 @@ public class NshEvaluatorBase implements NshEvaluator {
     @Override
     public String evalDollarName(String name, NshContext context) {
         if (context.nsh().getOptions().isNounset() && context.vars().findVar(name) == null) {
-            throw new NshException(NMsg.ofC("%s: unbound variable", name), 1);
+            context.err().println(NMsg.ofC("%s: unbound variable", name));
+            throw new NshQuitException(1);
         }
         return (String.valueOf(context.vars().get(name, "")));
     }

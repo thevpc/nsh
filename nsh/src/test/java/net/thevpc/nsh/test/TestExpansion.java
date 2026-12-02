@@ -1,6 +1,7 @@
 package net.thevpc.nsh.test;
 
 import net.thevpc.nuts.core.NSession;
+import net.thevpc.nuts.io.NPath;
 import net.thevpc.nuts.io.NTerminal;
 import net.thevpc.nsh.Nsh;
 import net.thevpc.nsh.NshConfig;
@@ -118,6 +119,17 @@ public class TestExpansion {
     @Test
     public void testVariablePrefixExpansion() {
         assertOut("foo1 foo2\n", "foo1=1; foo2=2; echo ${!foo*}");
+    }
+
+    @Test
+    public void testGlobstarExpansion() {
+        NPath folder = NPath.ofTempFolder().resolve("globstar");
+        folder.resolve("sub").mkdirs();
+        folder.resolve("a.txt").writeString("a");
+        folder.resolve("sub").resolve("b.txt").writeString("b");
+        Result r = run("set -o globstar; echo " + folder + "/**/*.txt");
+        Assertions.assertTrue(r.out.contains("a.txt"), r.out);
+        Assertions.assertTrue(r.out.contains("b.txt"), r.out);
     }
 
     @Test

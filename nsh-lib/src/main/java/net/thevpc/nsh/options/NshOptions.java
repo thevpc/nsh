@@ -32,6 +32,8 @@ public class NshOptions implements Cloneable {
     public boolean nullglob = false;
     public boolean failglob = false;
     public boolean dotglob = false;
+    public boolean extglob = false;
+    public boolean globstar = false;
     public boolean restricted = false;
     public boolean interactive = false;
     public boolean effectiveInteractive = false;
@@ -371,6 +373,24 @@ public class NshOptions implements Cloneable {
 
     public NshOptions setDotglob(boolean dotglob) {
         this.dotglob = dotglob;
+        return this;
+    }
+
+    public boolean isExtglob() {
+        return extglob;
+    }
+
+    public NshOptions setExtglob(boolean extglob) {
+        this.extglob = extglob;
+        return this;
+    }
+
+    public boolean isGlobstar() {
+        return globstar;
+    }
+
+    public NshOptions setGlobstar(boolean globstar) {
+        this.globstar = globstar;
         return this;
     }
     public boolean isNsh() {

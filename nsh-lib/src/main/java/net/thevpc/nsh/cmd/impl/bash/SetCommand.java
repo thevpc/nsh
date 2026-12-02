@@ -126,6 +126,12 @@ public class SetCommand extends NshBuiltinDefault {
             case "dotglob":
                 options.dotglob = enable;
                 break;
+            case "extglob":
+                options.extglob = enable;
+                break;
+            case "globstar":
+                options.globstar = enable;
+                break;
             case "xtrace":
             case "x":
                 options.xtrace = enable;
@@ -156,12 +162,19 @@ public class SetCommand extends NshBuiltinDefault {
         if (options.dotglob != null) {
             context.getShell().getOptions().setDotglob(options.dotglob);
         }
+        if (options.extglob != null) {
+            context.getShell().getOptions().setExtglob(options.extglob);
+        }
+        if (options.globstar != null) {
+            context.getShell().getOptions().setGlobstar(options.globstar);
+        }
         if (options.xtrace != null) {
             context.getShell().getOptions().setXtrace(options.xtrace);
         }
         if (options.vars.isEmpty() && options.errExit == null && options.nounset == null
                 && options.pipefail == null && options.xtrace == null
                 && options.nullglob == null && options.failglob == null && options.dotglob == null
+                && options.extglob == null && options.globstar == null
                 && !options.positionalOnly) {
             List<String> results = new ArrayList<>();
             for (Map.Entry<Object, Object> entry : context.vars().getAll().entrySet()) {
@@ -188,6 +201,8 @@ public class SetCommand extends NshBuiltinDefault {
         Boolean nullglob;
         Boolean failglob;
         Boolean dotglob;
+        Boolean extglob;
+        Boolean globstar;
         boolean positionalOnly;
     }
     @Override

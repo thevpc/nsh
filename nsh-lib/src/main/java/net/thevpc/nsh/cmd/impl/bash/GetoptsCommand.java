@@ -47,6 +47,10 @@ public class GetoptsCommand extends NshBuiltinDefault {
         }
         String optString = options.words.get(0);
         String name = options.words.get(1);
+        boolean silent = optString.startsWith(":");
+        if (!silent && context.vars().findVar("OPTERR") == null) {
+            context.vars().set("OPTERR", "1");
+        }
         List<String> args;
         if (options.words.size() > 2) {
             args = options.words.subList(2, options.words.size());
@@ -67,6 +71,9 @@ public class GetoptsCommand extends NshBuiltinDefault {
         char opt = arg.length() > sub ? arg.charAt(sub) : '?';
         int pos = optString.indexOf(opt);
         if (pos < 0) {
+            if (!silent && !"0".equals(context.vars().get("OPTERR", "1"))) {
+                context.err().println(getName() + ": illegal option -- " + opt);
+            }
             context.vars().set(name, "?");
             context.vars().set("OPTARG", String.valueOf(opt));
             if (sub + 1 < arg.length()) {
@@ -89,7 +96,10 @@ public class GetoptsCommand extends NshBuiltinDefault {
                 context.vars().set("OPTSUB", "1");
                 context.vars().set("OPTIND", String.valueOf(index + 2));
             } else {
-                context.vars().set(name, ":");
+                if (!silent && !"0".equals(context.vars().get("OPTERR", "1"))) {
+                    context.err().println(getName() + ": option requires an argument -- " + opt);
+                }
+                context.vars().set(name, silent ? ":" : "?");
                 context.vars().set("OPTARG", String.valueOf(opt));
                 context.vars().set("OPTSUB", "1");
                 context.vars().set("OPTIND", String.valueOf(index + 1));
