@@ -78,6 +78,22 @@ public class UnsetCommand extends NshBuiltinDefault {
             }
         } else {
             for (String k : options.list) {
+                if (k.length() >= 2
+                        && ((k.startsWith("'") && k.endsWith("'")) || (k.startsWith("\"") && k.endsWith("\"")))) {
+                    k = k.substring(1, k.length() - 1);
+                }
+                int lb = k.indexOf('[');
+                int rb = k.lastIndexOf(']');
+                if (lb > 0 && rb > lb) {
+                    String name = k.substring(0, lb);
+                    try {
+                        int index = Integer.parseInt(k.substring(lb + 1, rb));
+                        context.vars().removeArrayElement(name, index);
+                        continue;
+                    } catch (NumberFormatException ex) {
+                        // fall through to scalar/function unset
+                    }
+                }
                 if (context.vars().findVar(k) != null) {
                     context.vars().set(k, null);
                 } else {

@@ -52,6 +52,10 @@ public class NshToNutsExternalExecutor implements NshExternalExecutor {
             return 0;
         }
         ProcessBuilder pb = new ProcessBuilder(command);
+        java.util.Properties exported = context.vars().getExported();
+        for (String name : exported.stringPropertyNames()) {
+            pb.environment().put(name, exported.getProperty(name));
+        }
         String dir = context.getDirectory();
         if (dir != null && !dir.isEmpty()) {
             pb.directory(new File(dir));

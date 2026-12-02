@@ -72,3 +72,8 @@ net.thevpc.nsh.cmd.impl.bash.EvalCommand
 net.thevpc.nsh.cmd.impl.bash.ExecCommand
 net.thevpc.nsh.cmd.impl.bash.GetoptsCommand
 net.thevpc.nsh.cmd.impl.bash.TrapCommand
+net.thevpc.nsh.cmd.impl.bash.PrintfCommand
+net.thevpc.nsh.cmd.impl.bash.ExportCommand
+net.thevpc.nsh.cmd.impl.bash.DeclareCommand
+net.thevpc.nsh.cmd.impl.bash.TypesetCommand
+net.thevpc.nsh.cmd.impl.bash.ReadonlyCommand

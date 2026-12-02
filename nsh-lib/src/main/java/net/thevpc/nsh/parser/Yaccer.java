@@ -1396,11 +1396,11 @@ public class Yaccer {
             }
             case "'": {
                 if (token.value instanceof String) {
-                    return g.escape((String) token.value);
+                    return (String) token.value;
                 }
                 StringBuilder sb = new StringBuilder();
                 for (Token t : ((List<Token>) token.value)) {
-                    sb.append(g.escape(evalTokenString(t, context)));
+                    sb.append(evalTokenString(t, context));
                 }
                 return sb.toString();
             }
@@ -1418,6 +1418,17 @@ public class Yaccer {
     }
 
 
+    private static String escapeGlobOnly(String s) {
+        StringBuilder sb = new StringBuilder();
+        for (char c : s.toCharArray()) {
+            if (c == '*' || c == '?' || c == '[' || c == ']') {
+                sb.append('\\');
+            }
+            sb.append(c);
+        }
+        return sb.toString();
+    }
+
     private static String evalCurlBracket(List<Token> raw, NshContext context) {
         List<Token> values = new ArrayList<>();
         for (Token t : raw) {
@@ -1429,20 +1440,33 @@ public class Yaccer {
             throw new IllegalArgumentException("bad substitution");
         }
         boolean length = false;
+        boolean indirect = false;
         int pos = 0;
         if ("#".equals(values.get(pos).type)) {
             length = true;
+            pos++;
+        }
+        if (pos < values.size() && "!".equals(values.get(pos).type)) {
+            indirect = true;
             pos++;
         }
         if (pos >= values.size()) {
             throw new IllegalArgumentException("bad substitution");
         }
         Token nameToken = values.get(pos++);
-        String name;
-        if (nameToken.isWord() || "$WORD".equals(nameToken.type)) {
-            name = String.valueOf(nameToken.value);
-        } else {
-            name = String.valueOf(nameToken.value);
+        String name = String.valueOf(nameToken.value);
+        if (name.startsWith("!")) {
+            indirect = true;
+            name = name.substring(1);
+        }
+        String embeddedOperator = "";
+        for (int i = 1; i < name.length(); i++) {
+            char nc = name.charAt(i);
+            if (nc == '-' || nc == '%' || nc == '/') {
+                embeddedOperator = name.substring(i);
+                name = name.substring(0, i);
+                break;
+            }
         }
         boolean all = false;
         int index = -1;
@@ -1460,26 +1484,236 @@ public class Yaccer {
                     }
                 }
             }
-        }
-        NGlob g = NGlob.of();
-        if (all) {
-            List<String> arr = context.vars().getArray(name);
-            if (arr == null) {
-                String v = String.valueOf(context.vars().get(name, ""));
-                return length ? String.valueOf(v.length()) : g.escape(v);
+            if (pos < values.size() && "]".equals(values.get(pos).type)) {
+                pos++;
             }
-            if (length) {
+        }
+        List<String> arr = context.vars().getArray(name);
+        String value;
+        boolean unset;
+        if (all) {
+            if (arr == null) {
+                value = context.vars().findVar(name) == null ? null : String.valueOf(context.vars().get(name, ""));
+                unset = value == null;
+            } else {
+                value = String.join(" ", arr);
+                unset = false;
+            }
+        } else if (index >= 0) {
+            value = arr != null && index >= 0 && index < arr.size() ? arr.get(index)
+                    : (arr == null ? String.valueOf(context.vars().get(name, "")) : "");
+            unset = arr == null ? context.vars().findVar(name) == null : index >= arr.size();
+        } else {
+            value = context.vars().get(name, null);
+            unset = value == null && !context.vars().isArray(name);
+        }
+        if (indirect && value != null && !value.isEmpty()) {
+            name = value;
+            arr = context.vars().getArray(name);
+            value = context.vars().get(name, null);
+            unset = value == null && !context.vars().isArray(name);
+        }
+        if (length) {
+            if (all && arr != null) {
                 return String.valueOf(arr.size());
             }
-            return g.escape(String.join(" ", arr));
+            return String.valueOf(value == null ? 0 : value.length());
         }
-        if (index >= 0) {
-            List<String> arr = context.vars().getArray(name);
-            String v = arr != null && index < arr.size() ? arr.get(index) : "";
-            return length ? String.valueOf(v.length()) : g.escape(v);
+        String rest = embeddedOperator + rawExpansionText(values.subList(pos, values.size()), context);
+        if (rest.isEmpty()) {
+            return NGlob.of().escape(value == null ? "" : value);
         }
-        String v = String.valueOf(context.vars().get(name, ""));
-        return length ? String.valueOf(v.length()) : g.escape(v);
+        boolean empty = value == null || value.isEmpty();
+        char c0 = rest.charAt(0);
+        if (c0 == ':' && rest.length() > 1 && "-=+?".indexOf(rest.charAt(1)) >= 0) {
+            char op = rest.charAt(1);
+            String word = rest.substring(2);
+            boolean useDefault = unset || empty;
+            return evalDefaultOperator(context, name, value, op, word, useDefault, true);
+        }
+        if ("-=+?".indexOf(c0) >= 0) {
+            char op = c0;
+            String word = rest.substring(1);
+            return evalDefaultOperator(context, name, value, op, word, unset, false);
+        }
+        if (c0 == ':') {
+            return substringExpansion(value == null ? "" : value, rest.substring(1), arr, all);
+        }
+        if (rest.startsWith("##") || rest.startsWith("#")) {
+            boolean longest = rest.startsWith("##");
+            String pattern = rest.substring(longest ? 2 : 1);
+            String v = value == null ? "" : value;
+            return NGlob.of().escape(trimPrefix(v, pattern, longest));
+        }
+        if (rest.startsWith("%%") || rest.startsWith("%")) {
+            boolean longest = rest.startsWith("%%");
+            String pattern = rest.substring(longest ? 2 : 1);
+            String v = value == null ? "" : value;
+            return NGlob.of().escape(trimSuffix(v, pattern, longest));
+        }
+        if (rest.startsWith("/")) {
+            String v = value == null ? "" : value;
+            return NGlob.of().escape(replacePattern(v, rest.substring(1)));
+        }
+        return NGlob.of().escape(value == null ? "" : value);
+    }
+
+    private static String evalDefaultOperator(NshContext context, String name, String value,
+                                              char op, String word, boolean useDefault, boolean colon) {
+        switch (op) {
+            case '-':
+                return NGlob.of().escape(useDefault ? word : (value == null ? "" : value));
+            case '=':
+                if (useDefault) {
+                    context.vars().set(name, word);
+                    return NGlob.of().escape(word);
+                }
+                return NGlob.of().escape(value == null ? "" : value);
+            case '+':
+                return useDefault ? "" : NGlob.of().escape(word);
+            case '?':
+                if (useDefault) {
+                    throw new NshException(NMsg.ofC("%s: %s", name,
+                            word.isEmpty() ? (colon ? "parameter null or not set" : "parameter not set") : word), 1);
+                }
+                return NGlob.of().escape(value == null ? "" : value);
+            default:
+                return NGlob.of().escape(value == null ? "" : value);
+        }
+    }
+
+    private static String substringExpansion(String value, String spec, List<String> arr, boolean all) {
+        String[] parts = spec.split(":", -1);
+        int offset = parseInt(parts.length > 0 ? parts[0].trim() : "0", 0);
+        Integer len = parts.length > 1 ? parseInt(parts[1].trim(), -1) : null;
+        if (all && arr != null) {
+            int from = offset < 0 ? Math.max(0, arr.size() + offset) : Math.min(offset, arr.size());
+            int to = len == null ? arr.size() : Math.min(arr.size(), from + Math.max(0, len));
+            return NGlob.of().escape(String.join(" ", arr.subList(from, to)));
+        }
+        int from = offset < 0 ? Math.max(0, value.length() + offset) : Math.min(offset, value.length());
+        int to = len == null ? value.length() : Math.min(value.length(), from + Math.max(0, len));
+        return NGlob.of().escape(value.substring(from, to));
+    }
+
+    private static int parseInt(String s, int def) {
+        try {
+            return Integer.parseInt(s);
+        } catch (NumberFormatException ex) {
+            return def;
+        }
+    }
+
+    private static String trimPrefix(String value, String pattern, boolean longest) {
+        NGlob g = NGlob.of();
+        if (longest) {
+            for (int i = value.length(); i >= 0; i--) {
+                if (g.toPattern(pattern).matcher(value.substring(0, i)).matches()) {
+                    return value.substring(i);
+                }
+            }
+        } else {
+            for (int i = 0; i <= value.length(); i++) {
+                if (g.toPattern(pattern).matcher(value.substring(0, i)).matches()) {
+                    return value.substring(i);
+                }
+            }
+        }
+        return value;
+    }
+
+    private static String trimSuffix(String value, String pattern, boolean longest) {
+        NGlob g = NGlob.of();
+        if (longest) {
+            for (int i = 0; i <= value.length(); i++) {
+                if (g.toPattern(pattern).matcher(value.substring(i)).matches()) {
+                    return value.substring(0, i);
+                }
+            }
+        } else {
+            for (int i = value.length(); i >= 0; i--) {
+                if (g.toPattern(pattern).matcher(value.substring(i)).matches()) {
+                    return value.substring(0, i);
+                }
+            }
+        }
+        return value;
+    }
+
+    private static String replacePattern(String value, String spec) {
+        boolean all = spec.startsWith("/");
+        if (all) {
+            spec = spec.substring(1);
+        }
+        boolean prefix = spec.startsWith("#");
+        boolean suffix = spec.startsWith("%");
+        if (prefix || suffix) {
+            spec = spec.substring(1);
+        }
+        int slash = spec.indexOf('/');
+        String pattern = slash < 0 ? spec : spec.substring(0, slash);
+        String replacement = slash < 0 ? "" : spec.substring(slash + 1);
+        if (prefix) {
+            NGlob g = NGlob.of();
+            for (int i = value.length(); i >= 0; i--) {
+                if (g.toPattern(pattern).matcher(value.substring(0, i)).matches()) {
+                    return replacement + value.substring(i);
+                }
+            }
+            return value;
+        }
+        if (suffix) {
+            NGlob g = NGlob.of();
+            for (int i = 0; i <= value.length(); i++) {
+                if (g.toPattern(pattern).matcher(value.substring(i)).matches()) {
+                    return value.substring(0, i) + replacement;
+                }
+            }
+            return value;
+        }
+        java.util.regex.Pattern p = java.util.regex.Pattern.compile(NGlob.of().toPatternString(pattern));
+        java.util.regex.Matcher m = p.matcher(value);
+        StringBuffer sb = new StringBuffer();
+        boolean found = false;
+        while (m.find()) {
+            if (m.start() == m.end() && found) {
+                break;
+            }
+            m.appendReplacement(sb, java.util.regex.Matcher.quoteReplacement(replacement));
+            found = true;
+            if (!all) {
+                break;
+            }
+        }
+        if (!found) {
+            return value;
+        }
+        m.appendTail(sb);
+        return sb.toString();
+    }
+
+    private static String rawExpansionText(List<Token> tokens, NshContext context) {
+        StringBuilder sb = new StringBuilder();
+        for (Token t : tokens) {
+            if (t.isWhite() || t.isNewline()) {
+                continue;
+            }
+            switch (t.type) {
+                case "WORD":
+                case "STR":
+                    sb.append(t.value);
+                    break;
+                case "$WORD":
+                case "\"":
+                case "'":
+                    sb.append(evalTokenString(t, context));
+                    break;
+                default:
+                    sb.append(t.getImage());
+                    break;
+            }
+        }
+        return sb.toString();
     }
 
     public static String evalNodeString(NshNode node, NshContext context) {
@@ -2211,6 +2445,33 @@ public class Yaccer {
                             }
                         }
                     }
+                    if (anodes.size() >= 4
+                            && anodes.get(0) instanceof TokenNode && ((TokenNode) anodes.get(0)).token.isWord()
+                            && anodes.get(1) instanceof TokenNode && "+".equals(((TokenNode) anodes.get(1)).token.type)
+                            && anodes.get(2) instanceof TokenNode && ((TokenNode) anodes.get(2)).token.isEquals()) {
+                        String varName = ((TokenNode) anodes.get(0)).evalString(context);
+                        if (anodes.get(3) instanceof Par) {
+                            List<String> appended = new ArrayList<>();
+                            Par par = (Par) anodes.get(3);
+                            if (par.element instanceof ArgumentsLine) {
+                                for (Argument av : ((ArgumentsLine) par.element).args) {
+                                    appended.addAll(Arrays.asList(av.evalString(context)));
+                                }
+                            }
+                            List<String> old = context.vars().getArray(varName);
+                            if (old == null) {
+                                old = new ArrayList<>();
+                            }
+                            old.addAll(appended);
+                            context.vars().setArray(varName, old);
+                        } else {
+                            String old = context.vars().get(varName, "");
+                            String append = new Argument(anodes.subList(3, anodes.size())).evalString(context)[0];
+                            context.vars().set(varName, old + append);
+                        }
+                        args2.remove(0);
+                        continue;
+                    }
                     if (anodes.size() >= 3
                             && anodes.get(0) instanceof TokenNode && ((TokenNode) anodes.get(0)).token.isWord()
                             && anodes.get(1) instanceof TokenNode && ((TokenNode) anodes.get(1)).token.isEquals()
@@ -2441,6 +2702,70 @@ public class Yaccer {
         return isFdDupToken(type);
     }
 
+    private static List<String> evalArrayExpansion(List<NshNode> nodes, NshContext context) {
+        if (nodes.size() != 1 || !(nodes.get(0) instanceof TokenNode)) {
+            return null;
+        }
+        Token token = ((TokenNode) nodes.get(0)).token;
+        List<Token> raw;
+        if ("${".equals(token.type)) {
+            raw = (List<Token>) token.value;
+        } else if ("\"".equals(token.type)) {
+            List<Token> quoted = (List<Token>) token.value;
+            if (quoted.size() != 1 || !"${".equals(quoted.get(0).type)) {
+                return null;
+            }
+            raw = (List<Token>) quoted.get(0).value;
+        } else {
+            return null;
+        }
+        List<Token> values = new ArrayList<>();
+        for (Token t : raw) {
+            if (!t.isWhite() && !t.isNewline()) {
+                values.add(t);
+            }
+        }
+        int pos = 0;
+        if (pos < values.size() && "#".equals(values.get(pos).type)) {
+            return null;
+        }
+        if (pos >= values.size()) {
+            return null;
+        }
+        String name = String.valueOf(values.get(pos++).value);
+        boolean all = false;
+        if (pos < values.size() && "[".equals(values.get(pos).type)) {
+            pos++;
+            if (pos < values.size()) {
+                Token idx = values.get(pos++);
+                if (!"@".equals(idx.type) && !"*".equals(idx.type)) {
+                    return null;
+                }
+                all = true;
+            }
+            if (pos < values.size() && "]".equals(values.get(pos).type)) {
+                pos++;
+            }
+        }
+        if (!all) {
+            return null;
+        }
+        List<String> arr = context.vars().getArray(name);
+        if (arr == null) {
+            return null;
+        }
+        String rest = rawExpansionText(values.subList(pos, values.size()), context);
+        if (rest.startsWith(":")) {
+            String[] parts = rest.substring(1).split(":", -1);
+            int offset = parseInt(parts.length > 0 ? parts[0].trim() : "0", 0);
+            Integer len = parts.length > 1 ? parseInt(parts[1].trim(), -1) : null;
+            int from = offset < 0 ? Math.max(0, arr.size() + offset) : Math.min(offset, arr.size());
+            int to = len == null ? arr.size() : Math.min(arr.size(), from + Math.max(0, len));
+            return new ArrayList<>(arr.subList(from, to));
+        }
+        return arr;
+    }
+
     public static class Argument implements NshArgumentNode {
         List<NshNode> nodes;
 
@@ -2458,6 +2783,10 @@ public class Yaccer {
         }
 
         public String[] evalString(NshContext context) {
+            List<String> arrayValues = evalArrayExpansion(nodes, context);
+            if (arrayValues != null) {
+                return arrayValues.toArray(new String[0]);
+            }
             StringBuilder sb = new StringBuilder();
             for (NshNode node : nodes) {
                 sb.append(evalNodeString(node, context));

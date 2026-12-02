@@ -1,6 +1,8 @@
 package net.thevpc.nsh.parser.nodes;
 
 import net.thevpc.nsh.eval.NshContext;
+import net.thevpc.nsh.err.NshException;
+import net.thevpc.nuts.text.NMsg;
 
 import java.util.*;
 
@@ -11,6 +13,7 @@ public class NshVariables {
 
     private Map<String, NshVar> vars = new HashMap<>();
     private Map<String, List<String>> arrays = new HashMap<>();
+    private Set<String> readonly = new HashSet<>();
     private List<NshVarListener> listeners = new ArrayList<>();
     private NshContext shellContext;
 
@@ -80,11 +83,13 @@ public class NshVariables {
     }
 
     public void setArray(String name, List<String> values) {
+        checkReadonly(name, values == null ? null : String.join(" ", values));
         arrays.put(name, new ArrayList<>(values == null ? Collections.emptyList() : values));
         vars.remove(name);
     }
 
     public void setArrayElement(String name, int index, String value) {
+        checkReadonly(name, value);
         List<String> a = arrays.get(name);
         if (a == null) {
             a = new ArrayList<>();
@@ -100,6 +105,15 @@ public class NshVariables {
     public int getArraySize(String name) {
         List<String> a = arrays.get(name);
         return a == null ? 0 : a.size();
+    }
+
+    public boolean removeArrayElement(String name, int index) {
+        List<String> a = arrays.get(name);
+        if (a != null && index >= 0 && index < a.size()) {
+            a.remove(index);
+            return true;
+        }
+        return false;
     }
 
     public Properties getExported() {
@@ -131,6 +145,7 @@ public class NshVariables {
     }
 
     public void export(String var, String value) {
+        checkReadonly(var, value);
         NshVar b = findVar(var);
         if (value == null) {
             value = var;
@@ -148,6 +163,7 @@ public class NshVariables {
     }
 
     public void set(String var, String value, boolean defaultExport) {
+        checkReadonly(var, value);
         arrays.remove(var);
         NshVar b = findVar(var);
         if (b == null && value == null) {
@@ -230,6 +246,27 @@ public class NshVariables {
 
     public void clear() {
 
+    }
+
+    public boolean isReadonly(String name) {
+        return readonly.contains(name);
+    }
+
+    public void markReadonly(String name) {
+        readonly.add(name);
+    }
+
+    public Set<String> getReadonly() {
+        return new HashSet<>(readonly);
+    }
+
+    private void checkReadonly(String name, String value) {
+        if (readonly.contains(name)) {
+            String old = get(name, null);
+            if (!Objects.equals(old, value)) {
+                throw new NshException(NMsg.ofC("%s: readonly variable", name), 1);
+            }
+        }
     }
 
     void varValueChanged(NshVar svar, String oldValue) {
