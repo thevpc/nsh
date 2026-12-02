@@ -1858,6 +1858,9 @@ public class Yaccer {
             case "-le":
             case "-gt":
             case "-ge":
+            case "-nt":
+            case "-ot":
+            case "-ef":
             case "-n":
             case "-z":
             case "-e":
@@ -1870,6 +1873,7 @@ public class Yaccer {
             case "-L":
             case "-h":
             case "-v":
+            case "-o":
                 return true;
             default:
                 return false;
@@ -1942,13 +1946,15 @@ public class Yaccer {
         private boolean isUnary(String s) {
             return "-n".equals(s) || "-z".equals(s) || "-e".equals(s) || "-f".equals(s)
                     || "-d".equals(s) || "-r".equals(s) || "-w".equals(s) || "-x".equals(s)
-                    || "-s".equals(s) || "-L".equals(s) || "-h".equals(s) || "-v".equals(s);
+                    || "-s".equals(s) || "-L".equals(s) || "-h".equals(s) || "-v".equals(s)
+                    || "-o".equals(s);
         }
 
         private boolean isBinary(String s) {
             return "==".equals(s) || "=".equals(s) || "!=".equals(s) || "=~".equals(s)
                     || "<".equals(s) || ">".equals(s) || "-eq".equals(s) || "-ne".equals(s)
-                    || "-lt".equals(s) || "-le".equals(s) || "-gt".equals(s) || "-ge".equals(s);
+                    || "-lt".equals(s) || "-le".equals(s) || "-gt".equals(s) || "-ge".equals(s)
+                    || "-nt".equals(s) || "-ot".equals(s) || "-ef".equals(s);
         }
 
         private boolean binary(String left, String op, String right) {
@@ -1958,8 +1964,18 @@ public class Yaccer {
                     return left.equals(right);
                 case "!=":
                     return !left.equals(right);
-                case "=~":
-                    return java.util.regex.Pattern.compile(right).matcher(left).find();
+                case "=~": {
+                    java.util.regex.Matcher m = java.util.regex.Pattern.compile(right).matcher(left);
+                    boolean found = m.find();
+                    List<String> matches = new ArrayList<>();
+                    if (found) {
+                        for (int i = 0; i <= m.groupCount(); i++) {
+                            matches.add(m.group(i));
+                        }
+                    }
+                    context.vars().setArray("BASH_REMATCH", matches);
+                    return found;
+                }
                 case "<":
                     return left.compareTo(right) < 0;
                 case ">":
