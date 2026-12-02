@@ -59,8 +59,10 @@ public class DeclareCommand extends NshBuiltinDefault {
                         options.readonly = enable;
                         return true;
                     case 'a':
-                    case 'A':
                         options.array = enable;
+                        return true;
+                    case 'A':
+                        options.assoc = enable;
                         return true;
                     case 'f':
                         options.functions = enable;
@@ -122,7 +124,9 @@ public class DeclareCommand extends NshBuiltinDefault {
             if (value != null) {
                 String old = context.vars().get(name, null);
                 context.vars().set(name, value);
-                if (options.array) {
+                if (options.assoc) {
+                    context.vars().declareAssocArray(name);
+                } else if (options.array) {
                     List<String> items = new ArrayList<>();
                     for (String s : value.split("\\s+")) {
                         if (!s.isEmpty()) {
@@ -138,6 +142,9 @@ public class DeclareCommand extends NshBuiltinDefault {
                     context.vars().export(name, value);
                 }
             } else {
+                if (options.assoc) {
+                    context.vars().declareAssocArray(name);
+                }
                 if (readonly) {
                     context.vars().markReadonly(name);
                 }
@@ -163,6 +170,7 @@ public class DeclareCommand extends NshBuiltinDefault {
         boolean export;
         boolean readonly;
         boolean array;
+        boolean assoc;
         boolean functions;
         List<String> words = new ArrayList<>();
     }

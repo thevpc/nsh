@@ -45,23 +45,20 @@ Use nsh for cross-platform build scripts, CI steps, installers, developer toolin
 
 nsh is distributed as a [Nuts](https://thevpc.github.io/nuts/download.html) application.
 
+Nuts installs it on demand, or you can install it explicitly:
+
 ```bash
-# Install nsh
+# Install (optional; Nuts can also run it on demand)
 nuts install nsh
 
 # Start an interactive shell
-nsh
+nuts nsh
 
 # Or run a single command
-nsh -c 'echo "Hello from nsh $((40 + 2))"'
+nuts nsh -c 'echo "Hello from nsh $((40 + 2))"'
 ```
 
-You can also run it directly through Nuts without installing:
-
-```bash
-nuts nsh
-nuts nsh -c 'ls -l | wc -l'
-```
+If your Nuts installation exposes the `nsh` companion launcher on `PATH`, you can start it directly:
 
 ```console
 $ nsh
@@ -102,10 +99,10 @@ deploy "$@"
 Then run it with arguments:
 
 ```bash
-nsh deploy.nsh production
+nuts nsh deploy.nsh production
 ```
 
-Scripts with a `.nsh` or `.sh` extension are detected automatically, and `#!/bin/sh`, `#!/bin/bash`, and `#!/bin/nsh` shebangs are recognized.
+Scripts with a `.nsh` or `.sh` extension are detected automatically, and `#!/bin/sh`, `#!/bin/bash`, and `#!/bin/nsh` shebangs are recognized. The `#!/usr/bin/env nsh` shebang used above works when the `nsh` launcher is on your `PATH`; otherwise invoke the script through `nuts nsh`.
 
 ### Command-line options
 
@@ -126,16 +123,18 @@ Scripts with a `.nsh` or `.sh` extension are detected automatically, and `#!/bin
 
 ### Everyday examples
 
+The examples below assume `nsh` is on your `PATH`; if you run nsh through Nuts, prefix them with `nuts` (for example, `nuts nsh -c '...'`).
+
 | Task | Command |
 |---|---|
 | Filter a log file | `nsh -c 'cat app.log \| grep -i error \| tail -n 20'` |
 | Count entries | `nsh -c 'ls \| wc -l'` |
-| Run in the background | `nsh -c 'sleep 30 & jobs'` |
+| Run in the background | `nsh -c 'tar -cf backup.tar . & jobs'` |
 | Redirect output | `nsh -c 'grep WARN app.log > warnings.log'` |
 | Evaluate arithmetic | `nsh -c 'echo $((2 * 3 + 4))'` |
 | Use an indexed array | `nsh -c 'a=(one two three); echo "${a[1]} of ${#a[@]}"'` |
 | Test a file | `nsh -c '[[ -f pom.xml ]] && echo present'` |
-| Read a pipeline | `nsh -c 'cat pom.xml \| grep artifactId \| head -n 3'` |
+| Chain built-in commands | `nsh -c 'cat pom.xml \| grep artifactId \| head -n 3'` |
 
 ---
 
@@ -158,7 +157,7 @@ Scripts with a `.nsh` or `.sh` extension are detected automatically, and `#!/bin
 More than 70 builtins, including:
 
 - **Shell builtins:** `alias`, `bg`, `break`, `cd`, `command`, `continue`, `declare`, `disown`, `echo`, `eval`, `exec`, `exit`, `export`, `false`, `fg`, `getopts`, `help`, `history`, `jobs`, `let`, `local`, `printf`, `pwd`, `read`, `readonly`, `return`, `set`, `shift`, `source`, `test`, `trap`, `true`, `type`, `typeset`, `unalias`, `unset`, `version`, and `wait`
-- **POSIX-style utilities:** `basename`, `cat`, `chmod`, `clear`, `cp`, `date`, `df`, `dirname`, `grep`, `head`, `hosts`, `jps`, `kill`, `ls`, `mkdir`, `mv`, `ps`, `rm`, `ssh`, `tail`, `tar`, `touch`, `uname`, `wc`, `wget`, `whoami`, `zip`, and `unzip`
+- **Common utilities:** `basename`, `cat`, `chmod`, `clear`, `cp`, `date`, `df`, `dirname`, `grep`, `head`, `hosts`, `jps`, `kill`, `ls`, `mkdir`, `mv`, `ps`, `rm`, `ssh`, `tail`, `tar`, `touch`, `uname`, `wc`, `wget`, `whoami`, `zip`, and `unzip`
 - **Nuts helpers:** `json`, `xml`, `props`, `login`, `logout`, and `autocomplete`
 
 ### Runtime
@@ -197,6 +196,8 @@ nsh targets a practical Bash/POSIX subset rather than byte-for-byte Bash emulati
 </dependency>
 ```
 
+Replace `1.2.0.0` with the latest version published on Maven Central.
+
 Then run a script:
 
 ```java
@@ -221,7 +222,7 @@ public class EmbeddedShell {
 }
 ```
 
-`NshConfig` lets you customize builtins, history, completion, error handling, and external command execution for your own shell.
+`NshConfig` lets you control which builtins are loaded and plug in history, completion, error handling, and external command execution for your own shell.
 
 ---
 
@@ -259,7 +260,7 @@ The tests cover the shell language, pipelines, redirections, expansion, job cont
 ## Documentation
 
 - [nsh in the Nuts application catalog](https://thevpc.github.io/nuts/apps.html#app-nsh)
-- [Nuts documentation](https://thevpc.github.io/nuts/doc-nuts.html)
+- [Nuts documentation](https://thevpc.github.io/nuts/versions/v1.2.0/doc-nuts.html)
 - [CHANGES.md](CHANGES.md) — recent language and command additions
 - [ROADMAP.md](ROADMAP.md) — compatibility work and known gaps
 

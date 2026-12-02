@@ -13,6 +13,7 @@ public class NshVariables {
 
     private Map<String, NshVar> vars = new HashMap<>();
     private Map<String, List<String>> arrays = new HashMap<>();
+    private Map<String, Map<String, String>> assocArrays = new HashMap<>();
     private Set<String> readonly = new HashSet<>();
     private List<NshVarListener> listeners = new ArrayList<>();
     private NshContext shellContext;
@@ -70,11 +71,67 @@ public class NshVariables {
         if (a != null) {
             return a.isEmpty() ? "" : a.get(0);
         }
+        Map<String, String> assoc = assocArrays.get(name);
+        if (assoc != null) {
+            return assoc.getOrDefault("0", "");
+        }
         return defaultValue;
     }
 
     public boolean isArray(String name) {
-        return arrays.containsKey(name);
+        return arrays.containsKey(name) || assocArrays.containsKey(name);
+    }
+
+    public boolean isAssocArray(String name) {
+        return assocArrays.containsKey(name);
+    }
+
+    public void declareAssocArray(String name) {
+        assocArrays.computeIfAbsent(name, k -> new java.util.LinkedHashMap<>());
+        arrays.remove(name);
+        vars.remove(name);
+    }
+
+    public Map<String, String> getAssocArray(String name) {
+        Map<String, String> a = assocArrays.get(name);
+        return a == null ? null : new java.util.LinkedHashMap<>(a);
+    }
+
+    public void setAssocArray(String name, Map<String, String> values) {
+        checkReadonly(name, values == null ? null : values.toString());
+        assocArrays.put(name, new java.util.LinkedHashMap<>(values == null ? Collections.emptyMap() : values));
+        arrays.remove(name);
+        vars.remove(name);
+    }
+
+    public void setAssocElement(String name, String key, String value) {
+        checkReadonly(name, value);
+        Map<String, String> a = assocArrays.computeIfAbsent(name, k -> new java.util.LinkedHashMap<>());
+        if (value == null) {
+            a.remove(key);
+        } else {
+            a.put(key, value);
+        }
+        arrays.remove(name);
+        vars.remove(name);
+    }
+
+    public boolean removeAssocElement(String name, String key) {
+        Map<String, String> a = assocArrays.get(name);
+        if (a != null) {
+            return a.remove(key) != null;
+        }
+        return false;
+    }
+
+    public int getAssocSize(String name) {
+        Map<String, String> a = assocArrays.get(name);
+        return a == null ? 0 : a.size();
+    }
+
+    public List<String> getAssocKeys(String name) {
+        Map<String, String> a = assocArrays.get(name);
+        return a == null ? null : new ArrayList<>(a.keySet());
     }
 
     public List<String> getArray(String name) {
@@ -85,6 +142,7 @@ public class NshVariables {
     public void setArray(String name, List<String> values) {
         checkReadonly(name, values == null ? null : String.join(" ", values));
         arrays.put(name, new ArrayList<>(values == null ? Collections.emptyList() : values));
+        assocArrays.remove(name);
         vars.remove(name);
     }
 
@@ -114,6 +172,14 @@ public class NshVariables {
             return true;
         }
         return false;
+    }
+
+    public Set<String> getAllNames() {
+        Set<String> all = new HashSet<>();
+        all.addAll(vars.keySet());
+        all.addAll(arrays.keySet());
+        all.addAll(assocArrays.keySet());
+        return all;
     }
 
     public Properties getExported() {
@@ -164,6 +230,10 @@ public class NshVariables {
 
     public void set(String var, String value, boolean defaultExport) {
         checkReadonly(var, value);
+        if (assocArrays.containsKey(var)) {
+            setAssocElement(var, "0", value);
+            return;
+        }
         arrays.remove(var);
         NshVar b = findVar(var);
         if (b == null && value == null) {
@@ -241,6 +311,9 @@ public class NshVariables {
         }
         for (Map.Entry<String, List<String>> entry : other.arrays.entrySet()) {
             setArray(entry.getKey(), entry.getValue());
+        }
+        for (Map.Entry<String, Map<String, String>> entry : other.assocArrays.entrySet()) {
+            setAssocArray(entry.getKey(), entry.getValue());
         }
     }
 

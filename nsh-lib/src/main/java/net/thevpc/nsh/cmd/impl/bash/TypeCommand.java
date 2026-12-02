@@ -36,7 +36,9 @@ import net.thevpc.nsh.Nsh;
 import net.thevpc.nsh.cmd.NshBuiltin;
 import net.thevpc.nsh.cmd.resolver.NshCommandResolution;
 import net.thevpc.nsh.eval.NshExecutionContext;
+import net.thevpc.nsh.err.NshStatusException;
 import net.thevpc.nsh.parser.nodes.NshFunction;
+import net.thevpc.nuts.platform.NEnv;
 import net.thevpc.nuts.reflect.NScore;
 import net.thevpc.nuts.reflect.NScorable;
 
@@ -59,17 +61,88 @@ public class TypeCommand extends NshBuiltinDefault {
         Options config = context.getOptions();
         NSession session = context.getSession();
         NArg a = cmdLine.peek().get();
-        if (a.isNonOption()) {
-            config.commands.add(cmdLine.next().get().image());
-            return true;
+        if (a.isOption()) {
+            String key = a.key();
+            if ("-a".equals(key)) {
+                config.all = true;
+                cmdLine.skip();
+                return true;
+            }
+            if ("-t".equals(key)) {
+                config.typeOnly = true;
+                cmdLine.skip();
+                return true;
+            }
+            if ("-p".equals(key)) {
+                config.pathOnly = true;
+                cmdLine.skip();
+                return true;
+            }
+            return false;
         }
-        return false;
+        config.commands.add(cmdLine.next().get().image());
+        return true;
     }
 
     @Override
     protected void main(NCmdLine cmdLine, NshExecutionContext context) {
         Options config = context.getOptions();
         Nsh shell = context.getShell();
+        if (config.typeOnly || config.pathOnly || config.all) {
+            boolean missing = false;
+            for (String cmd : config.commands) {
+                NshBuiltin ic = context.builtins().find(cmd);
+                NshFunction fn = context.functions().findFunction(cmd);
+                String alias = context.aliases().get(cmd);
+                String path = externalPath(cmd);
+                if (config.typeOnly) {
+                    String t = null;
+                    if (fn != null && fn.isEnabled()) {
+                        t = "function";
+                    } else if (alias != null) {
+                        t = "alias";
+                    } else if (ic != null && ic.isEnabled()) {
+                        t = "builtin";
+                    } else if (path != null) {
+                        t = "file";
+                    }
+                    if (t == null) {
+                        missing = true;
+                    } else {
+                        context.out().println(t);
+                    }
+                } else if (config.pathOnly) {
+                    if (path != null) {
+                        context.out().println(path);
+                    }
+                } else {
+                    boolean any = false;
+                    if (fn != null && fn.isEnabled()) {
+                        context.out().println(cmd + " is a function");
+                        any = true;
+                    }
+                    if (alias != null) {
+                        context.out().println(cmd + " is aliased to `" + alias + "`");
+                        any = true;
+                    }
+                    if (ic != null && ic.isEnabled()) {
+                        context.out().println(cmd + " is a shell builtin");
+                        any = true;
+                    }
+                    if (path != null) {
+                        context.out().println(cmd + " is " + path);
+                        any = true;
+                    }
+                    if (!any) {
+                        missing = true;
+                    }
+                }
+            }
+            if (missing) {
+                throw new NshStatusException(1);
+            }
+            return;
+        }
         List<ResultItem> result = new ArrayList<>();
         for (String cmd : config.commands) {
             NshBuiltin ic = context.builtins().find(cmd);
@@ -133,8 +206,19 @@ public class TypeCommand extends NshBuiltinDefault {
         }
     }
 
+    private static String externalPath(String cmd) {
+        try {
+            return NEnv.of().which(cmd).orNull();
+        } catch (Exception ex) {
+            return null;
+        }
+    }
+
     private static class Options {
 
+        boolean all;
+        boolean typeOnly;
+        boolean pathOnly;
         List<String> commands = new ArrayList<>();
     }
 

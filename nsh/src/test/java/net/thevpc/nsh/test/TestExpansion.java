@@ -107,4 +107,16 @@ public class TestExpansion {
     public void testInputProcessSubstitution() {
         assertOut("hello\n", "cat <(echo hello)");
     }
+
+    @Test
+    public void testAssociativeArrays() {
+        assertOut("1 2\n", "declare -A m; m[a]=1; m[b]=2; echo ${m[a]} ${#m[@]}");
+        assertOut("one two\n", "declare -A m; m[one]=1; m[two]=2; echo ${!m[@]}");
+        assertOut("1\n", "declare -A m; m[a]=1; m[b]=2; unset 'm[a]'; echo ${#m[@]}");
+    }
+
+    @Test
+    public void testVariablePrefixExpansion() {
+        assertOut("foo1 foo2\n", "foo1=1; foo2=2; echo ${!foo*}");
+    }
 }

@@ -86,12 +86,13 @@ public class UnsetCommand extends NshBuiltinDefault {
                 int rb = k.lastIndexOf(']');
                 if (lb > 0 && rb > lb) {
                     String name = k.substring(0, lb);
+                    String index = k.substring(lb + 1, rb);
                     try {
-                        int index = Integer.parseInt(k.substring(lb + 1, rb));
-                        context.vars().removeArrayElement(name, index);
+                        context.vars().removeArrayElement(name, Integer.parseInt(index));
                         continue;
                     } catch (NumberFormatException ex) {
-                        // fall through to scalar/function unset
+                        context.vars().removeAssocElement(name, index);
+                        continue;
                     }
                 }
                 if (context.vars().findVar(k) != null) {

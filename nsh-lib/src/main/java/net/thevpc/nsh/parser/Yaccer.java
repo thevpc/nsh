@@ -1525,6 +1525,7 @@ public class Yaccer {
         }
         boolean all = false;
         int index = -1;
+        String assocKey = null;
         if (pos < values.size() && "[".equals(values.get(pos).type)) {
             pos++;
             if (pos < values.size()) {
@@ -1532,10 +1533,11 @@ public class Yaccer {
                 if ("@".equals(idx.type) || "*".equals(idx.type)) {
                     all = true;
                 } else {
+                    String idxText = String.valueOf(idx.value);
                     try {
-                        index = Integer.parseInt(String.valueOf(idx.value));
+                        index = Integer.parseInt(idxText);
                     } catch (NumberFormatException ex) {
-                        index = 0;
+                        assocKey = idxText;
                     }
                 }
             }
@@ -1544,16 +1546,27 @@ public class Yaccer {
             }
         }
         List<String> arr = context.vars().getArray(name);
+        Map<String, String> assoc = context.vars().getAssocArray(name);
         String value;
         boolean unset;
         if (all) {
-            if (arr == null) {
+            if (assoc != null) {
+                if (indirect) {
+                    value = String.join(" ", assoc.keySet());
+                } else {
+                    value = String.join(" ", assoc.values());
+                }
+                unset = false;
+            } else if (arr == null) {
                 value = context.vars().findVar(name) == null ? null : String.valueOf(context.vars().get(name, ""));
                 unset = value == null;
             } else {
                 value = String.join(" ", arr);
                 unset = false;
             }
+        } else if (assocKey != null) {
+            value = assoc == null ? null : assoc.get(assocKey);
+            unset = value == null;
         } else if (index >= 0) {
             value = arr != null && index >= 0 && index < arr.size() ? arr.get(index)
                     : (arr == null ? String.valueOf(context.vars().get(name, "")) : "");
@@ -1562,19 +1575,31 @@ public class Yaccer {
             value = context.vars().get(name, null);
             unset = value == null && !context.vars().isArray(name);
         }
-        if (indirect && value != null && !value.isEmpty()) {
+        if (indirect && !all && assocKey == null && value != null && !value.isEmpty()) {
             name = value;
             arr = context.vars().getArray(name);
             value = context.vars().get(name, null);
             unset = value == null && !context.vars().isArray(name);
         }
         if (length) {
+            if (all && assoc != null) {
+                return String.valueOf(assoc.size());
+            }
             if (all && arr != null) {
                 return String.valueOf(arr.size());
             }
             return String.valueOf(value == null ? 0 : value.length());
         }
         String rest = embeddedOperator + rawExpansionText(values.subList(pos, values.size()), context);
+        if (indirect && ("*".equals(rest) || "@".equals(rest)) && !all) {
+            List<String> names = new ArrayList<>();
+            for (String n : context.vars().getAllNames()) {
+                if (n.startsWith(name)) {
+                    names.add(n);
+                }
+            }
+            return NGlob.of().escape(String.join(" ", names));
+        }
         if (rest.isEmpty()) {
             return NGlob.of().escape(value == null ? "" : value);
         }
@@ -2571,12 +2596,19 @@ public class Yaccer {
                             String varName = ((TokenNode) anodes.get(0)).evalString(context);
                             String index = new Argument(anodes.subList(2, close)).evalString(context)[0];
                             String value = new Argument(anodes.subList(close + 2, anodes.size())).evalString(context)[0];
+                            if (context.vars().isAssocArray(varName)) {
+                                context.vars().setAssocElement(varName, index, value);
+                                args2.remove(0);
+                                continue;
+                            }
                             try {
                                 context.vars().setArrayElement(varName, Integer.parseInt(index), value);
                                 args2.remove(0);
                                 continue;
                             } catch (NumberFormatException ex) {
-                                // fall through to normal assignment/error handling
+                                context.vars().setAssocElement(varName, index, value);
+                                args2.remove(0);
+                                continue;
                             }
                         }
                     }
@@ -2614,12 +2646,26 @@ public class Yaccer {
                         String varName = ((TokenNode) anodes.get(0)).evalString(context);
                         Par par = (Par) anodes.get(2);
                         List<String> values = new ArrayList<>();
+                        java.util.Map<String, String> assocValues = new java.util.LinkedHashMap<>();
+                        boolean assocSyntax = false;
                         if (par.element instanceof ArgumentsLine) {
                             for (Argument av : ((ArgumentsLine) par.element).args) {
-                                values.addAll(Arrays.asList(av.evalString(context)));
+                                for (String s : av.evalString(context)) {
+                                    if (s.startsWith("[") && s.contains("]=")) {
+                                        int rb = s.indexOf("]=");
+                                        assocValues.put(s.substring(1, rb), s.substring(rb + 2));
+                                        assocSyntax = true;
+                                    } else {
+                                        values.add(s);
+                                    }
+                                }
                             }
                         }
-                        context.vars().setArray(varName, values);
+                        if (assocSyntax) {
+                            context.vars().setAssocArray(varName, assocValues);
+                        } else {
+                            context.vars().setArray(varName, values);
+                        }
                         args2.remove(0);
                         continue;
                     }
@@ -2868,6 +2914,11 @@ public class Yaccer {
             return null;
         }
         String name = String.valueOf(values.get(pos++).value);
+        boolean indirect = false;
+        if (name.startsWith("!")) {
+            indirect = true;
+            name = name.substring(1);
+        }
         boolean all = false;
         if (pos < values.size() && "[".equals(values.get(pos).type)) {
             pos++;
@@ -2886,7 +2937,17 @@ public class Yaccer {
             return null;
         }
         List<String> arr = context.vars().getArray(name);
+        java.util.Map<String, String> assoc = context.vars().getAssocArray(name);
+        if (assoc != null) {
+            if (indirect) {
+                return new ArrayList<>(assoc.keySet());
+            }
+            return new ArrayList<>(assoc.values());
+        }
         if (arr == null) {
+            return null;
+        }
+        if (indirect) {
             return null;
         }
         String rest = rawExpansionText(values.subList(pos, values.size()), context);
