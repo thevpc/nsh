@@ -85,8 +85,11 @@
 ### Expressions and quoting
 
 - `[[ ... ]]`: `==`, `!=`, `=~` with `BASH_REMATCH`, quoted-pattern
-  literal semantics, string ordering, the full unary file/test set,
-  `-nt/-ot/-ef`, `-o`, `-a`/`-o` logical forms, numeric tests, `&&`, `||`, `!`
+  literal semantics, mixed quoting in `=~`, string ordering, the full
+  unary file/test set, `-nt/-ot/-ef`, `-o`, `-a`/`-o` logical forms,
+  numeric tests, `&&`, `||`, `!`
+- quoted extglob syntax is treated literally in `==` / `!=`
+- extglob path matching inside `globstar` is segment-aware
 - `case` fallthrough `;&` and continue matching `;;&`
 - ANSI-C quoting `$'...'`, locale quoting `$"..."`
 - input and output process substitution: `<(cmd)` and `>(cmd)`

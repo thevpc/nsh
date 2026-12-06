@@ -1323,7 +1323,11 @@ public class Yaccer {
     }
 
     private static String globstarRegex(String pattern) {
-        StringBuilder sb = new StringBuilder("^");
+        return "^" + globstarBody(pattern) + "$";
+    }
+
+    private static String globstarBody(String pattern) {
+        StringBuilder sb = new StringBuilder();
         int i = 0;
         while (i < pattern.length()) {
             char c = pattern.charAt(i);
@@ -1363,7 +1367,7 @@ public class Yaccer {
                     sb.append(java.util.regex.Pattern.quote(String.valueOf(c)));
                     i++;
                 } else {
-                    String inner = translateGlobBody(pattern.substring(i + 2, end));
+                    String inner = globstarBody(pattern.substring(i + 2, end));
                     switch (c) {
                         case '@':
                             sb.append("(?:").append(inner).append(")");
@@ -1393,7 +1397,7 @@ public class Yaccer {
                 i++;
             }
         }
-        return sb.append('$').toString();
+        return sb.toString();
     }
 
     private static boolean globMatch(String pattern, String value, NshContext context) {
@@ -1508,11 +1512,55 @@ public class Yaccer {
         return -1;
     }
 
-    private static String escapeGlobOnly(String s) {
+    private static String escapePatternLiteral(String s) {
         StringBuilder sb = new StringBuilder();
         for (char c : s.toCharArray()) {
-            if (c == '*' || c == '?' || c == '[' || c == ']') {
-                sb.append('\\');
+            switch (c) {
+                case '\\':
+                case '*':
+                case '?':
+                case '[':
+                case ']':
+                case '@':
+                case '+':
+                case '!':
+                case '(':
+                case ')':
+                case '|':
+                case '{':
+                case '}':
+                    sb.append('\\');
+                    break;
+                default:
+                    break;
+            }
+            sb.append(c);
+        }
+        return sb.toString();
+    }
+
+    private static String escapeRegexLiteral(String s) {
+        StringBuilder sb = new StringBuilder();
+        for (char c : s.toCharArray()) {
+            switch (c) {
+                case '\\':
+                case '.':
+                case '^':
+                case '$':
+                case '|':
+                case '?':
+                case '*':
+                case '+':
+                case '(':
+                case ')':
+                case '[':
+                case ']':
+                case '{':
+                case '}':
+                    sb.append('\\');
+                    break;
+                default:
+                    break;
             }
             sb.append(c);
         }
@@ -1961,28 +2009,17 @@ public class Yaccer {
                     terms.add("=~");
                     StringBuilder pattern = new StringBuilder();
                     int j = i + 1;
-                    boolean quotedRegex = false;
-                    boolean first = true;
                     while (j < tokens.size()) {
                         Token pt = tokens.get(j);
                         if (isBracketLogicalToken(pt)) {
                             break;
                         }
-                        if (first) {
-                            quotedRegex = "'".equals(pt.type) || "\"".equals(pt.type);
-                            first = false;
-                        } else if (!("'".equals(pt.type) || "\"".equals(pt.type))) {
-                            quotedRegex = false;
-                        }
                         if ("'".equals(pt.type) || "\"".equals(pt.type)) {
-                            pattern.append(evalTokenString(pt, context));
+                            pattern.append(escapeRegexLiteral(evalTokenString(pt, context)));
                         } else {
                             pattern.append(tokenRawText(pt));
                         }
                         j++;
-                    }
-                    if (quotedRegex) {
-                        pattern = new StringBuilder(java.util.regex.Pattern.quote(pattern.toString()));
                     }
                     terms.add(pattern.toString());
                     i = j - 1;
@@ -2005,7 +2042,7 @@ public class Yaccer {
                             depth--;
                         }
                         if ("'".equals(pt.type) || "\"".equals(pt.type)) {
-                            pattern.append(escapeGlobOnly(evalTokenString(pt, context)));
+                            pattern.append(escapePatternLiteral(evalTokenString(pt, context)));
                         } else {
                             pattern.append(tokenRawText(pt));
                         }
@@ -2207,9 +2244,11 @@ public class Yaccer {
             switch (op) {
                 case "==":
                 case "=":
-                    return looksLikeGlob(right) ? globMatch(right, left, context) : left.equals(right);
+                    return (looksLikeGlob(right) || right.indexOf('\\') >= 0)
+                            ? globMatch(right, left, context) : left.equals(right);
                 case "!=":
-                    return looksLikeGlob(right) ? !globMatch(right, left, context) : !left.equals(right);
+                    return (looksLikeGlob(right) || right.indexOf('\\') >= 0)
+                            ? !globMatch(right, left, context) : !left.equals(right);
                 case "=~": {
                     java.util.regex.Matcher m = java.util.regex.Pattern.compile(right).matcher(left);
                     boolean found = m.find();

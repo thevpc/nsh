@@ -256,6 +256,11 @@ public class TestScripting {
         assertOut("0\n", "[[ \"a*\" == \"a*\" ]]; echo $?");
         assertOut("1\n", "[[ \"abc\" =~ \"a.c\" ]]; echo $?");
         assertOut("0\n", "[[ \"a.c\" =~ \"a.c\" ]]; echo $?");
+        assertOut("1\n", "[[ \"abc\" =~ a\".\"c ]]; echo $?");
+        assertOut("0\n", "[[ \"a.c\" =~ a\".\"c ]]; echo $?");
+        assertOut("0\n", "[[ \"abc\" =~ a.c ]]; echo $?");
+        assertOut("1\n", "[[ foo == \"@(foo|bar)\" ]]; echo $?");
+        assertOut("0\n", "[[ \"@(foo|bar)\" == \"@(foo|bar)\" ]]; echo $?");
         assertOut("0\n", "[[ a == a -a b == b ]]; echo $?");
         assertOut("0\n", "[[ a == x -o b == b ]]; echo $?");
         assertOut("0\n", "[[ -e /etc/passwd ]]; echo $?");
